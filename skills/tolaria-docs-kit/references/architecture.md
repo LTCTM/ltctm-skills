@@ -6,7 +6,7 @@
 
 - 写作者只在 vault 里写 Markdown、wikilink 和 d2，不需要懂 Hugo 模板。
 - 转换器只认固定约定（`README.md` + `docs/<块>/index.md` + `attachments/` + `diagrams/`；`types/` 供类型说明与标题徽标读取），不绑定具体业务目录；`meta/` 与 `docs/` 平级，只放内部 Meta 文档、不发布。
-- vault 根目录下的每个内容子目录都要有 `index.md` 入口页（`docs/index.md`、`docs/<块>/index.md`、`meta/index.md`）；`types/` 是类型文档目录、不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 不写笔记。
+- 每个内容块都要有入口页 `docs/<块>/index.md`，`meta/` 的入口页是 `meta/index.md`；`docs/` 本身、`types/` 目录不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 不写笔记。
 - 每个被笔记使用的 `type` 都要在 `types/<kebab-case>.md` 有对应说明文档（`type: Type`、`_icon`、`_color`、正文说明用途与写法）；类型一览与颜色/图标登记在 `TOLARIA.md`。
 - 站点目录 `.web/` 完全可重建，生成物不进 Git。
 
@@ -16,8 +16,7 @@
 <project>/
 ├── attachments/            # 图片、附件、d2 生成的 SVG、供下载的产物
 ├── diagrams/               # d2 源码（按内容块建子目录）
-├── docs/                   # 可发布内容区：本目录有 index.md，每个内容块也必须有 index.md
-│   ├── index.md            # docs/ 入口页（仅供 Tolaria 导航，不发布正文）
+├── docs/                   # 可发布内容区：每个内容块必须有 index.md（docs/ 本身不需要）
 │   └── getting-started/
 │       └── index.md
 ├── meta/                   # 与 docs/ 平级：工程约定等内部 Meta 文档（type: Meta，不发布）
@@ -46,11 +45,10 @@
 ```text
 <project>/
 ├── app/                    # 程序本体（如 Python uv 项目，独立 pyproject.toml）
-├── docs-vault/             # 整个文档是一个独立 Tolaria vault；根下每个内容子目录都有 index.md
+├── docs-vault/             # 整个文档是一个独立 Tolaria vault；每个内容块与 meta/ 都有 index.md
 │   ├── attachments/        # 资源目录，不写笔记
 │   ├── diagrams/           # d2 源码目录，不写笔记
-│   ├── docs/               # 可发布内容区，含 index.md 入口页
-│   │   ├── index.md
+│   ├── docs/               # 可发布内容区：每个内容块必须有 index.md（docs/ 本身不需要）
 │   │   └── getting-started/
 │   │       └── index.md
 │   ├── meta/               # 与 docs/ 平级：内部 Meta 文档（type: Meta，不发布）
@@ -100,7 +98,7 @@
 规则：
 
 - **`Meta` 是保留类型**：`wiki_build.py` 只从 `README.md` 与 `docs/<内容块>/` 读取发布笔记，`meta/` 下的文档不会进入站点；即使 `type: Meta` 的笔记放在 `docs/<内容块>/` 里也会被跳过，`--strict` 也不把它当作必须链接的子页。其余 `type` 由项目自行定义。
-- **目录入口页齐全**：vault 根目录下的每个内容子目录都要有 `index.md`——`docs/index.md`、每个内容块的 `docs/<块>/index.md`、`meta/index.md` 及其子目录；资源目录 `attachments/`、`diagrams/` 不写笔记。
+- **目录入口页齐全**：每个内容块都要有 `docs/<块>/index.md`，`meta/` 及其子目录要有 `index.md`（入口页 `meta/index.md`）；`docs/` 本身与 `types/` 目录不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 不写笔记。
 - **meta 与 docs 平级**：`meta/` 直接放在 vault 根目录（`docs-vault/meta/` 或 `docs` 模式的仓库根 `meta/`），不要嵌套成 `docs/meta/`。
 - **不要套娃**：工程约定文档统一放 `meta/`（或根目录），本身就是同一个 vault 的 Meta 笔记（`type: Meta` + `_width: wide`）；复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 `types/`、`views/`、`index` 或独立构建。
 - **类型文档齐全**：脚手架在 `types/` 为每个默认类型（`Guide`、`Meta`）生成说明文档并给出 `_icon` / `_color`；`types/` 不设 `index.md`，类型一览、颜色与图标统一维护在 `TOLARIA.md` 的「类型（Types）」一节。新增 `type` 时必须同步新增 `types/<kebab-case>.md` 并更新 `TOLARIA.md` 类型表。`views/` 仍不预置，项目需要时自行在 `views/*.yml` 建视图；`types/` 与 `views/` 不存在时构建器自动忽略。

@@ -19,7 +19,6 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
         "README.md",
         "AGENTS.md",
         "TOLARIA.md",
-        "docs/index.md",
         "docs/getting-started/index.md",
         "meta/index.md",
         "types/guide.md",
@@ -49,9 +48,10 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
     assert not (target / "views").exists()
     assert not (target / ".web" / "assets" / "icons").exists()
 
-    # vault 根目录下每个内容子目录都要有 index.md（资源目录与类型目录除外）
-    for directory in ("docs", "docs/getting-started", "meta"):
+    # 每个内容块与 meta/ 要有 index.md；docs/ 本身、types/ 与资源目录不需要
+    for directory in ("docs/getting-started", "meta"):
         assert (target / directory / "index.md").is_file(), directory
+    assert not (target / "docs" / "index.md").exists()
     assert not (target / "types" / "index.md").exists()
 
     config = yaml.safe_load((target / ".web" / "hugo.yaml").read_text(encoding="utf-8"))
@@ -75,7 +75,6 @@ def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
         "docs-vault/README.md",
         "docs-vault/AGENTS.md",
         "docs-vault/TOLARIA.md",
-        "docs-vault/docs/index.md",
         "docs-vault/docs/getting-started/index.md",
         "docs-vault/meta/index.md",
         "docs-vault/types/guide.md",
@@ -95,9 +94,10 @@ def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
     assert not (target / "docs-vault" / "docs" / "meta").exists()
     assert not (target / "docs-vault" / "views").exists()
 
-    # docs-vault 根目录下每个内容子目录都要有 index.md（资源目录与类型目录除外）
-    for directory in ("docs", "docs/getting-started", "meta"):
+    # 每个内容块与 meta/ 要有 index.md；docs/ 本身、types/ 与资源目录不需要
+    for directory in ("docs/getting-started", "meta"):
         assert (target / "docs-vault" / directory / "index.md").is_file(), directory
+    assert not (target / "docs-vault" / "docs" / "index.md").exists()
     assert not (target / "docs-vault" / "types" / "index.md").exists()
 
     workspace = json.loads((target / "my-tool.code-workspace").read_text(encoding="utf-8"))

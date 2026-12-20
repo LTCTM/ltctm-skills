@@ -1,6 +1,6 @@
 # 命令参考与机器接口
 
-本页列出 `evidence_cache` 的全部命令、参数、视图、JSON 输出与错误码。所有命令均为机器调用设计：默认不交互、不读 stdin（除 `import -`）、不提供人类表格输出（已不再有 `--table` / `-t`）。人类可读说明只存在于 `references/` 文档中。
+本页列出 `evidence_cache` 的全部命令、参数、视图、JSON 输出与错误码。所有命令均为机器调用设计：默认不交互、不读 stdin（除 `import -`）、不提供人类表格输出。人类可读说明只存在于 `references/` 文档中。
 
 ## 调用方式
 
@@ -322,5 +322,5 @@ python -m evidence_cache delete --subject "Example" --yes
 ## 维护说明
 
 - 修改命令、参数或输出字段时，同步更新本页、`SKILL.md`、相关 `references/` 与 `tests/` 断言。
-- 不再恢复人类表格输出（`--table` / `-t`）；需要人类可读视图时由调用方读取 JSON 自行渲染。
+- 不提供人类表格输出（`--table` / `-t`）；需要人类可读视图时由调用方读取 JSON 自行渲染。
 - 命令实现位于 `evidence_cache/commands.py`，参数定义在 `evidence_cache/cli.py`；错误类型与退出码映射在 `evidence_cache/store.py`。

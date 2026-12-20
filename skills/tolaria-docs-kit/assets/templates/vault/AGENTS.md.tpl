@@ -31,8 +31,8 @@ _width: wide
 - 每个被笔记使用的 `type` 都必须在 `types/<kebab-case>.md` 有对应文档：frontmatter 写 `type: Type`、`_icon`、`_color`、`_order` 与 `_width: wide`，正文首个 H1 写类型名并说明用途、适用范围与写法；`types/` 不设 `index.md`，类型一览与颜色/图标登记在 `TOLARIA.md` 的「类型（Types）」一节，新增、重命名或删除 `type` 时同步维护类型文档与该表。
 - `types/*.md` 中的 `_icon` / `_color` 会用于站点标题徽标；站点还需在 `.web/assets/icons/note-types/<icon>.svg` 放入同名 SVG（skill 不预置图标）。
 - `Meta` 是本 skill 保留的类型：`type: Meta` 标记项目内部文档，不进入站点发布；对应文档为 `types/meta.md`。
-- vault 根目录下的每个内容子目录都要有 `index.md` 作为入口页：`docs/index.md`、`docs/<内容块>/index.md`、`meta/index.md`；`types/` 不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 除外。
-- 每个内容块放在 `docs/<内容块>/`，必须有 `index.md` 作为入口页，并在根 `README.md` 的内容地图与 `docs/index.md` 中登记。
+- 每个内容块放在 `docs/<内容块>/`，必须有 `index.md` 作为入口页，并在根 `README.md` 的内容地图中登记。
+- `meta/` 及其子目录要有 `index.md`（入口页 `meta/index.md`）；`docs/` 本身与 `types/` 目录不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 不写笔记。
 - `README.md` 与各目录 `index.md` 必须直接链接其全部直属子页面（或子目录的 `index.md`），否则 `--strict` 构建会报错。
 - 入口页与汇总页不单独维护过期日期：`date` 取所有子页面中最新的日期，子页面更新后同步更新入口页。
 

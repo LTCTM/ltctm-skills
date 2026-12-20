@@ -5,7 +5,7 @@
 ## 目录结构
 
 - `app/`：程序源码（Python 项目通常是一个独立的 uv 项目）。
-- `docs-vault/`：Tolaria 文档库（`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`；每个内容子目录都有 `index.md`，`types/` 不需要 `index.md`，每个 `type` 在 `types/` 有含颜色与图标的说明文档，类型一览见 `docs-vault/TOLARIA.md`；`views/` 可按需自建），规范见 `docs-vault/AGENTS.md` 与 `docs-vault/TOLARIA.md`。
+- `docs-vault/`：Tolaria 文档库（`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`；每个内容块都有 `index.md`，`meta/` 入口页为 `meta/index.md`，`docs/` 本身与 `types/` 不需要 `index.md`，每个 `type` 在 `types/` 有含颜色与图标的说明文档，类型一览见 `docs-vault/TOLARIA.md`；`views/` 可按需自建），规范见 `docs-vault/AGENTS.md` 与 `docs-vault/TOLARIA.md`。
 - `.init_hugo_env/install_hugo.py`：单文件环境安装脚本，把 Hugo extended、Hextra 与 d2 装进 `.web/`。
 - `.scripts/`：文档转换、流程图校验与 SSH 部署脚本（uv 项目）。
 - `.web/`：Hugo + Hextra 站点骨架与构建产物（`content/`、`public/` 等不入 Git）。

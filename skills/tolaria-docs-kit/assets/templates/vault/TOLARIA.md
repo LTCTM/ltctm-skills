@@ -18,7 +18,7 @@ _width: wide
 - 正文与 frontmatter 字段都用 wikilink（`[[...]]`）建立连接。
 - 优先用类型（types）与关系（relationships）组织知识；文件夹只用于内容分块，不要把文件夹当作语义来源。
 - Tolaria 会递归读取所有子目录，新建笔记默认放在 vault 根目录，整理时再按主题归入 `docs/<内容块>/`（内部 Meta 文档归入与 `docs/` 平级的 `meta/`）。
-- vault 根目录下的每个内容子目录都要有 `index.md` 入口页（`docs/index.md`、`docs/<内容块>/index.md`、`meta/index.md`）；`types/` 是类型文档目录，不需要 `index.md`（类型一览写在本文件）；`attachments/` 与 `diagrams/` 是资源目录，不写笔记。
+- 每个内容块都要有 `docs/<内容块>/index.md` 入口页，`meta/` 及其子目录要有 `index.md`（入口页 `meta/index.md`）；`docs/` 本身与 `types/` 目录不需要 `index.md`（类型一览写在本文件）；`attachments/` 与 `diagrams/` 是资源目录，不写笔记。
 - 保存的视图放在 `views/*.yml`。
 - `attachments/` 是资源目录，不是笔记；正文引用其中的文件，但不要把它当成笔记或类型。
 - 以下划线 `_` 开头的 frontmatter 属性（如 `_width`、`_icon`、`_color`、`_order`）通常由 Tolaria 管理，除非用户明确要求，否则不要改动或批量重命名。

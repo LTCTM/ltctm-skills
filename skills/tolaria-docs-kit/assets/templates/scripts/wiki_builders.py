@@ -23,7 +23,7 @@ CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~|`[^`\n]*`)", re.DOTALL)
 ATTACHMENT_RE = re.compile(r"\]\(attachments/([^)]+)\)")
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*\n?", re.DOTALL)
 H1_RE = re.compile(r"(?m)^#\s+(.+?)\s*$")
-ORDER_PREFIX_RE = re.compile(r"^\d+-")  # 旧文件名数字前缀（01-xxx）的剥离规则；仅兼容存量，不再是排序约定
+ORDER_PREFIX_RE = re.compile(r"^\d+-")  # 剥离文件名开头的数字前缀（如 01-），保持路由稳定；不参与排序
 
 # 侧边栏排序策略：目录 index.md 的 sidebar_order 可覆盖全站默认（--sidebar-order）
 SIDEBAR_ORDERS = ("links", "links-interleaved", "weight", "title", "date-desc", "date-asc", "filename")

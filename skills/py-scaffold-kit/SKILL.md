@@ -7,7 +7,7 @@ description: 用受管积木块拼装自包含 Python 脚本：计算过程只�
 
 一套受管代码块积木库加拼装器。按具体业务选择需要的积木，写项目自己的业务积木，再用一份配方拼装成一个可读、自包含、import 统一管理的单文件 Python 脚本。
 
-版本号以 `pyproject.toml` 的 `version` 为准，本文件不重复记录。
+版本号以 `pyproject.toml` 的 `version` 为准。
 
 内部结构、全部积木清单、拼装规则、增量构建与机器调用契约见 [references/README.md](references/README.md)、[references/blocks.md](references/blocks.md)、[references/assembly.md](references/assembly.md)、[references/incremental-build.md](references/incremental-build.md)、[references/cli.md](references/cli.md)（中文）。
 

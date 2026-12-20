@@ -8,11 +8,11 @@
 
 | Skill | 版本 | 解决什么问题 | 典型触发 |
 | --- | --- | --- | --- |
-| [`py-scaffold-kit`](py-scaffold-kit/SKILL.md) | `2026.12.20.1` | 用受管代码块（`.pyfrag`）与 JSON 配方拼装可读、自包含、import 统一的单文件 Python 脚本；内置平台/下载/校验/版本缓存/安装判定等通用积木，以及增量构建与 vendoring 工具。 | 写安装器、下载器、引导脚本或单文件 CLI；需要机器段只流转符号 code/JSON、人类段在输出末端渲染中文提示。 |
-| [`web-evidence-cache`](web-evidence-cache/SKILL.md) | `2026.12.20.1` | 本地网页证据索引：Markdown 记录导入导出、SQLite 查询与统计、host 健康记录、GitHub/npm/PyPI 现取事实，适合给结论保留可复核的 URL 与观察日期。 | 收集/核对软件版本、许可证、仓库指标等事实；需要避免重复抓取、标记过期证据或记录第三方来源。 |
-| [`tolaria-docs-kit`](tolaria-docs-kit/SKILL.md) | `2026.12.20.1` | 搭建并维护「Tolaria vault + 静态站」文档工程：初始化 `docs`/`code` 两种项目骨架，把 wikilink/frontmatter 转成 Hugo + Hextra（可扩展其他 `Builder` 渲染器），编译 d2 流程图并做一致性校验，打包并通过 SSH 原子部署。 | 新建文档库/Wiki、给代码仓库增加 `docs-vault/`、调整侧边栏排序、扩展 Blume 等渲染器或部署静态站。 |
+| [`py-scaffold-kit`](py-scaffold-kit/SKILL.md) | `2026.12.20.2` | 用受管代码块（`.pyfrag`）与 JSON 配方拼装可读、自包含、import 统一的单文件 Python 脚本；内置平台/下载/校验/版本缓存/安装判定等通用积木，以及增量构建与 vendoring 工具。 | 写安装器、下载器、引导脚本或单文件 CLI；需要机器段只流转符号 code/JSON、人类段在输出末端渲染中文提示。 |
+| [`web-evidence-cache`](web-evidence-cache/SKILL.md) | `2026.12.20.2` | 本地网页证据索引：Markdown 记录导入导出、SQLite 查询与统计、host 健康记录、GitHub/npm/PyPI 现取事实，适合给结论保留可复核的 URL 与观察日期。 | 收集/核对软件版本、许可证、仓库指标等事实；需要避免重复抓取、标记过期证据或记录第三方来源。 |
+| [`tolaria-docs-kit`](tolaria-docs-kit/SKILL.md) | `2026.12.20.3` | 搭建并维护「Tolaria vault + 静态站」文档工程：初始化 `docs`/`code` 两种项目骨架，把 wikilink/frontmatter 转成 Hugo + Hextra（可扩展其他 `Builder` 渲染器），编译 d2 流程图并做一致性校验，打包并通过 SSH 原子部署。 | 新建文档库/Wiki、给代码仓库增加 `docs-vault/`、调整侧边栏排序、扩展 Blume 等渲染器或部署静态站。 |
 
-版本号以各 skill 目录下 `pyproject.toml` 的 `[project].version` 为准，`SKILL.md` 不重复记录具体版本号。版本采用 `YYYY.MM.DD.N` 日期稿次格式（例如 `2026.12.20.1`）：`YYYY.MM.DD` 是修改日期，`N` 是当天第 N 稿，从 `1` 开始；当天每修改一次递增 `N`，次日重新从 `1` 开始。只使用数字与点，保证符合 PEP 440 且按日期与稿次单调递增（`uv` / `pip` 可直接比较）。
+版本号以各 skill 目录下 `pyproject.toml` 的 `[project].version` 为准。版本采用 `YYYY.MM.DD.N` 日期稿次格式（例如 `2026.12.20.1`）：`YYYY.MM.DD` 是修改日期，`N` 是当天第 N 稿，从 `1` 开始；当天每修改一次递增 `N`，次日重新从 `1` 开始。只使用数字与点，保证符合 PEP 440 且按日期与稿次单调递增（`uv` / `pip` 可直接比较）。
 
 三个 skill 之间的关系：
 
@@ -107,6 +107,6 @@ uv run --project tolaria-docs-kit python tolaria-docs-kit/scripts/init_project.p
 - 每个 skill 独立管理依赖、测试与 lint，在自己目录下运行 `uv run --locked pytest`、`uv run --locked ruff check ...`、`uv run --locked ruff format --check ...`。
 - 测试离线优先，覆盖 CLI 的 JSON 契约、退出码、错误码、边界行为与生成产物；不依赖宿主项目文件。
 - 改脚本 CLI 时同步更新 `SKILL.md`、`references/` 与测试，保持三处一致。
-- 更新某个 skill 后把其 `pyproject.toml` 的 `version` 改为当天日期的下一个稿次（`YYYY.MM.DD.N`，如 `2026.12.20.2`），并运行 `uv sync` 刷新 `uv.lock`；`SKILL.md` 不写具体版本号，只说明以 `pyproject.toml` 为准。
+- 更新某个 skill 后把其 `pyproject.toml` 的 `version` 改为当天日期的下一个稿次（`YYYY.MM.DD.N`，如 `2026.12.20.2`），并运行 `uv sync` 刷新 `uv.lock`。
 - 不在 skill 内硬编码宿主项目路径、项目专属目录或本机用户名；跨 skill 协作通过同仓库相对路径或显式参数（`--scaffold-kit`、`PY_SCAFFOLD_KIT`）完成。
 - 本仓库整体可独立移动或拆出作为单独 Git 仓库，不依赖原宿主仓库的任何构建脚本。

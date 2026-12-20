@@ -39,7 +39,7 @@
 | `date-desc` | 按 `date` 从新到旧，无日期排后 | 否，统一分配 `1..N` |
 | `date-asc` | 按 `date` 从旧到新，无日期排后 | 否，统一分配 `1..N` |
 
-> 为什么 `title` / `date-*` / `filename` 忽略子页 `weight`：既然目录明确指定了按标题或日期排序，就不应让历史遗留的 `weight` 字段静默破坏该顺序。需要个别钉住时请用 `links` 或 `weight` 策略。
+> 为什么 `title` / `date-*` / `filename` 忽略子页 `weight`：既然目录明确指定了按标题或日期排序，就不应让子页残留的 `weight` 字段静默破坏该顺序。需要个别钉住时请用 `links` 或 `weight` 策略。
 
 ## 三种 `sidebar_group_order` 组序
 

@@ -12,7 +12,7 @@ _width: wide
 
 ## 适用范围
 
-- 根目录 `README.md`、`docs/index.md` 与各内容块的 `docs/<内容块>/index.md`。
+- 根目录 `README.md` 与各内容块的 `docs/<内容块>/index.md`。
 - 需要作为导航入口、汇总子页面或介绍使用方法的可发布文档。
 
 ## 写法约定

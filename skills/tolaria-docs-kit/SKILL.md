@@ -1,13 +1,13 @@
 ---
 name: tolaria-docs-kit
-description: 搭建并维护「Tolaria 文档库 + Hugo/Hextra Wiki 构建 + 代码」一体化项目。支持两种架构：以文档为本体（vault 在仓库根目录）与以代码为本体（app/ 程序 + docs-vault/ 文档库 + pre-docs 产物钩子）。提供基于 Hugo + Hextra 的 wiki_build / build_diagrams / deploy_hugo 脚本（uv 项目）、零依赖单文件 .init_hugo_env/install_hugo.py、.web 站点骨架（含笔记类型徽标、宽屏样式、llms.txt）、每个 type 的类型说明文档（types/，含颜色与图标）、docs/ 与 meta/ 平级且各内容子目录带 index.md 的 vault 结构、可配置的侧边栏 weight / sidebar_order / sidebar_group_order 多策略排序、d2 流程图规范与双层 AGENTS.md 模板。默认渲染器为 Hugo + Hextra，转换核心通过 Builder 注册表与渲染器解耦，可按 --target 扩展其他静态站渲染器（例如 Blume）。当用户提到 Tolaria、docs-vault、wiki_build、Hugo + Hextra 文档站、Blume 或多渲染器文档站、把评测/知识库接入代码仓库、搭建文档即代码（docs-as-code）或笔记侧边栏排序时使用，即使用户没有明确说出本 skill 名称。
+description: 搭建并维护「Tolaria 文档库 + Hugo/Hextra Wiki 构建 + 代码」一体化项目。支持两种架构：以文档为本体（vault 在仓库根目录）与以代码为本体（app/ 程序 + docs-vault/ 文档库 + pre-docs 产物钩子）。提供基于 Hugo + Hextra 的 wiki_build / build_diagrams / deploy_hugo 脚本（uv 项目）、零依赖单文件 .init_hugo_env/install_hugo.py、.web 站点骨架（含笔记类型徽标、宽屏样式、llms.txt）、每个 type 的类型说明文档（types/，含颜色与图标）、docs/ 与 meta/ 平级且每个内容块与 meta/ 带 index.md 的 vault 结构、可配置的侧边栏 weight / sidebar_order / sidebar_group_order 多策略排序、d2 流程图规范与双层 AGENTS.md 模板。默认渲染器为 Hugo + Hextra，转换核心通过 Builder 注册表与渲染器解耦，可按 --target 扩展其他静态站渲染器（例如 Blume）。当用户提到 Tolaria、docs-vault、wiki_build、Hugo + Hextra 文档站、Blume 或多渲染器文档站、把评测/知识库接入代码仓库、搭建文档即代码（docs-as-code）或笔记侧边栏排序时使用，即使用户没有明确说出本 skill 名称。
 ---
 
 # tolaria-docs-kit
 
 把「Tolaria vault → wikilink/frontmatter 转换 → 静态站渲染 → SSH 部署」链路快速装进新项目，或给已有代码仓库补上独立的 `docs-vault/` 文档层。默认渲染器是 Hugo + Hextra；转换核心与渲染器通过 `Builder` 分离，可按 [references/renderers.md](references/renderers.md) 扩展 Blume 等其他静态站渲染器。
 
-版本号以 `pyproject.toml` 的 `version` 为准，本文件不重复记录。
+版本号以 `pyproject.toml` 的 `version` 为准。
 
 ## 什么时候用
 
@@ -69,7 +69,7 @@ uv run --project .scripts just hugo-build     # 严格校验，默认清理旧�
 
 ## 维护与修改规则
 
-1. **先分清三个根目录**：`repo_root`（放 `.scripts/`、`.web/`、`justfile`）、`vault_root`（放 `README.md`、`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`；`docs/` 与 `meta/` 平级，且根下每个内容子目录都要有 `index.md`；`types/` 是类型文档目录、不需要 `index.md`；资源目录 `attachments/`、`diagrams/` 除外；每个 `type` 在 `types/` 有对应说明文档，类型一览写进 `TOLARIA.md`）、`site_dir`（默认 `.web/`）。`wiki_build.py` 与 `build_diagrams.py` 会自动探测 `docs-vault/`，也支持 `--repo-root` / `--root` / `--site-dir` 覆盖。
+1. **先分清三个根目录**：`repo_root`（放 `.scripts/`、`.web/`、`justfile`）、`vault_root`（放 `README.md`、`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`；`docs/` 与 `meta/` 平级，每个内容块都有 `docs/<内容块>/index.md`，`meta/` 及其子目录带 `index.md`（入口页 `meta/index.md`）；`docs/` 本身与 `types/` 目录不需要 `index.md`；资源目录 `attachments/`、`diagrams/` 不写笔记；每个 `type` 在 `types/` 有对应说明文档，类型一览写进 `TOLARIA.md`）、`site_dir`（默认 `.web/`）。`wiki_build.py` 与 `build_diagrams.py` 会自动探测 `docs-vault/`，也支持 `--repo-root` / `--root` / `--site-dir` 覆盖。
 2. **不要手改生成物**：`.web/content/`、`.web/public/`、`.web/resources/`、`.web/themes/`、`.web/static/attachments/` 以及 `attachments/diagrams/*.svg` 都是构建产物；改站点外观改 `.web/hugo.yaml`、`.web/layouts/`、`.web/assets/css/custom.css`，改图改 `diagrams/*.d2`。默认转换会先清理旧构建产物（内容、附件以及 Hugo/Blume 的 `public`/`resources`/`dist` 等）再重建，避免旧页面和旧附件残留；只有显式传 `--no-clean` 才保留旧产物。
 3. **排序不要写死**：默认按入口页 wikilink 顺序（目录组与页面组分组）。需要调整时按层级选择，详见 [references/writing-and-ordering.md](references/writing-and-ordering.md)：
    - 单页钉住位置：frontmatter 写整数 `weight`（在 `links` / `links-interleaved` / `weight` 模式下生效，自动序号跳过已占用值）。
