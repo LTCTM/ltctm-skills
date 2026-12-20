@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
 from dataclasses import dataclass
 from datetime import date
@@ -80,7 +81,8 @@ def build_context(target: Path, name: str | None, title: str | None, description
 
 
 def _tree_files(source: Path) -> list[Path]:
-    return sorted(path for path in source.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    ignored = {"__pycache__", ".ruff_cache", ".pytest_cache"}
+    return sorted(path for path in source.rglob("*") if path.is_file() and not any(part in ignored for part in path.parts))
 
 
 def _template_writes(source_dir: Path, dest_dir: Path, context: dict[str, str], renames: dict[str, str] | None = None) -> tuple[list[tuple[Path, str]], list[tuple[Path, Path]]]:
@@ -141,7 +143,7 @@ def apply_plan(plan: Plan, force: bool = False) -> list[Path]:
         written.append(dest)
     for src, dest in plan.copies:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(src.read_bytes())
+        shutil.copy2(src, dest)
         written.append(dest)
     return sorted(written)
 

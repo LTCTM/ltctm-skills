@@ -1,0 +1,16 @@
+@echo off
+setlocal
+if "%~1"=="" (
+    echo Usage: apply-sync.cmd "D:\path\to\target-project" [--batch]
+    exit /b 2
+)
+set "SYNC_LEFT=%~dp0files"
+set "SYNC_RIGHT=%~f1"
+set "FFS_EXE=C:\Program Files\FreeFileSync\FreeFileSync.exe"
+if not exist "%FFS_EXE%" set "FFS_EXE=FreeFileSync.exe"
+if /i "%~2"=="--batch" (
+    "%FFS_EXE%" "%~dp0{{FFS_BATCH_FILE}}"
+) else (
+    "%FFS_EXE%" "%~dp0{{FFS_GUI_FILE}}"
+)
+exit /b %errorlevel%

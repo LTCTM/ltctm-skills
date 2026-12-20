@@ -1,0 +1,50 @@
+# {{PROJECT_NAME}} 源码同步包
+
+本压缩包（默认 `tar.gz`，也支持 `--format zip` 生成 zip）由 `tolaria-docs-kit` 的 `sync_build.py` 生成，与 FreeFileSync 14.x 兼容。
+Linux 服务器的 `--mode ssh` 会由 `sync_build.pyz` 全自动落盘并构建，不需要在服务器安装 FreeFileSync（服务器通常无 GUI）；本页说明 Windows 端手动合并方法。
+
+## 包内容
+
+- `files/`：已按 `.gitignore` / `.syncignore` 过滤后的源码快照（默认不含 `.syncprotect` 保护的机器配置）。
+- `{{FFS_GUI_FILE}}`：FreeFileSync 图形界面配置（打开后可预览差异、手动确认合并，**Windows 首选**）。
+- `{{FFS_BATCH_FILE}}`：FreeFileSync 批处理配置（可选，无人值守运行）。
+- `apply-sync.cmd` / `apply-sync.sh`：一键启动脚本，设置 `SYNC_LEFT` 与 `SYNC_RIGHT` 后调起 FreeFileSync。
+- `sync_build.pyz`：单文件便携脚本（自包含，内嵌 pathspec 与资源模板，需 Python 3.11+，可自解压），可直接用 `python` 运行。
+
+## 方式一：用 FreeFileSync GUI 合并（Windows 推荐）
+
+1. 在目标电脑安装 FreeFileSync（本配置按 14.x 的 `XmlFormat="23"` 生成）。
+2. 把本压缩包解压到任意临时目录（例如 `D:\sync-incoming\`；可用 7-Zip，或 Windows 自带 `tar`：`.tar.gz` 用 `tar -xzf {{ARCHIVE_NAME}}`，`.zip` 用 `tar -xf {{ARCHIVE_NAME}}` 或资源管理器）。
+3. 打开终端（cmd / PowerShell）执行：
+
+   ```bat
+   apply-sync.cmd "D:\path\to\target-project"
+   ```
+
+   这会打开 FreeFileSync 界面并自动对比 `files/` 与目标目录，确认差异后点击 **Synchronize** 完成合并。
+
+4. 可选无人值守批处理（不需要人工确认时）：
+
+   ```bat
+   apply-sync.cmd "D:\path\to\target-project" --batch
+   ```
+
+## 方式二：不装 FreeFileSync，直接用 pyz 同步
+
+`sync_build.pyz` 自包含（内嵌 pathspec，无需安装第三方包；Python 3.11+），可直接用 `python` 运行，不需要项目 `.scripts/.venv`：
+
+```bat
+python sync_build.pyz --mode apply --archive "{{ARCHIVE_NAME}}" --dest "D:\path\to\target-project"
+```
+
+- 默认按包里记录的 `{{SYNC_VARIANT}}` 模式同步；追加 `--mirror` 可强制镜像（删除目标端多余的未忽略/未保护文件，例如目标端遗留的旧脚本 `b.py`）。
+- 追加 `--cmd "uv run --project .scripts just build"` 可在同步后执行构建。
+- 追加 `--dry-run` 只查看计划，不写盘。
+- 其它可用模式：`python sync_build.pyz --mode extract-resources --out .\resources`（导出内嵌 assets 模板）。
+
+## 配置与差异说明
+
+- 当前同步模式：`{{SYNC_VARIANT}}`（Update 只新增/覆盖，不删目标文件；Mirror 会让目标与源码一致并删除多余文件；Two-way 双向合并并生成 `sync.ffs_db`）。
+- 受保护路径（`.syncprotect`，不会覆盖或删除目标端现有文件）：{{PROTECTED_LIST}}
+- `.gitignore` / `.syncignore` 中的排除项在 FreeFileSync 配置里已翻译为 `<Exclude>` 过滤器，避免镜像模式误删目标端的 `.venv/`、`output/` 等目录；`.gitignore` 的 `!` 反选通过双 `<Pair>` 例外规则保留。
+- 同步后命令（`PostSyncCommand`）：{{POST_SYNC}}

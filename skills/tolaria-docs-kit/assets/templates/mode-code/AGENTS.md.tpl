@@ -13,7 +13,7 @@ _width: wide
 - `app/`：程序本体（语言与包管理器由项目决定；Python 程序通常用 uv 管理，自带 `pyproject.toml` 与测试）。
 - `docs-vault/`：Tolaria 文档库，根目录是 `docs-vault/README.md`。vault 内的 wikilink 一律以 `docs-vault/` 为根（如 `[[docs/topic/index]]`），不要带 `docs-vault/` 前缀。
 - `.init_hugo_env/install_hugo.py`：由 `py-scaffold-kit` 拼装的单文件安装脚本（仅 Python 标准库，内嵌文案，自带裸机下载器引导与 `LTCTM` 缓存约定），不要手改。
-- `.scripts/`：文档构建链路（uv 项目）：`build_diagrams.py` → `wiki_build.py` → Hugo；`deploy_hugo.py` 负责 SSH 原子发布。
+- `.scripts/`：文档构建链路（uv 项目）：`build_diagrams.py` → `wiki_build.py` → Hugo；`deploy_hugo.py` 负责 SSH 原子发布构建产物；`sync_build.py` 负责把未忽略源码推送到服务器远端构建，或 `--mode archive` 打包带 `.ffs_gui` / `.ffs_batch` 的 FreeFileSync 兼容压缩包（默认 tar.gz；含内嵌 pathspec 与资源模板的自包含 `sync_build.pyz`），用 `.syncignore` / `.syncprotect`（纯 gitignore 语法）排除或保护各机器独立配置。
 - `.web/`：Hugo + Hextra 站点目录；`content/`、`public/`、`resources/`、`themes/`、`static/attachments/` 都是生成物，不要手改或提交。
 
 ## 代码与文档的一体化

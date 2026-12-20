@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | [`py-scaffold-kit`](py-scaffold-kit/SKILL.md) | `2026.12.20.2` | 用受管代码块（`.pyfrag`）与 JSON 配方拼装可读、自包含、import 统一的单文件 Python 脚本；内置平台/下载/校验/版本缓存/安装判定等通用积木，以及增量构建与 vendoring 工具。 | 写安装器、下载器、引导脚本或单文件 CLI；需要机器段只流转符号 code/JSON、人类段在输出末端渲染中文提示。 |
 | [`web-evidence-cache`](web-evidence-cache/SKILL.md) | `2026.12.20.2` | 本地网页证据索引：Markdown 记录导入导出、SQLite 查询与统计、host 健康记录、GitHub/npm/PyPI 现取事实，适合给结论保留可复核的 URL 与观察日期。 | 收集/核对软件版本、许可证、仓库指标等事实；需要避免重复抓取、标记过期证据或记录第三方来源。 |
-| [`tolaria-docs-kit`](tolaria-docs-kit/SKILL.md) | `2026.12.20.3` | 搭建并维护「Tolaria vault + 静态站」文档工程：初始化 `docs`/`code` 两种项目骨架，把 wikilink/frontmatter 转成 Hugo + Hextra（可扩展其他 `Builder` 渲染器），编译 d2 流程图并做一致性校验，打包并通过 SSH 原子部署。 | 新建文档库/Wiki、给代码仓库增加 `docs-vault/`、调整侧边栏排序、扩展 Blume 等渲染器或部署静态站。 |
+| [`tolaria-docs-kit`](tolaria-docs-kit/SKILL.md) | `2026.12.20.10` | 搭建并维护「Tolaria vault + 静态站」文档工程：初始化 `docs`/`code` 两种项目骨架，把 wikilink/frontmatter 转成 Hugo + Hextra（可扩展其他 `Builder` 渲染器），编译 d2 流程图并做一致性校验，SSH 原子部署静态产物，或同步未忽略源码到服务器远端构建 / 生成 FreeFileSync 14 兼容同步包（默认 `tar.gz`；本地 `sync_build.py` + `sync_ffs.py` 用 lxml 生成 `.ffs_gui`/`.ffs_batch`；`sync_bundle.py` 用 pathspec 解析 `.gitignore`，与 pathspec 和 assets 一起打包为自包含 `sync_build.pyz`；`.syncignore`/`.syncprotect` 保护各机配置）。 | 新建文档库/Wiki、给代码仓库增加 `docs-vault/`、调整侧边栏排序、扩展 Blume 等渲染器、部署静态站、源码同步远端构建或打包给 FreeFileSync 合并。 |
 
 版本号以各 skill 目录下 `pyproject.toml` 的 `[project].version` 为准。版本采用 `YYYY.MM.DD.N` 日期稿次格式（例如 `2026.12.20.1`）：`YYYY.MM.DD` 是修改日期，`N` 是当天第 N 稿，从 `1` 开始；当天每修改一次递增 `N`，次日重新从 `1` 开始。只使用数字与点，保证符合 PEP 440 且按日期与稿次单调递增（`uv` / `pip` 可直接比较）。
 
@@ -65,7 +65,7 @@ uv run --project tolaria-docs-kit python tolaria-docs-kit/scripts/init_project.p
     ├── SKILL.md
     ├── references/            # 中文说明：架构与模式、构建部署、渲染器、写作排序、机器接口
     ├── scripts/               # init_project / build_installer
-    ├── assets/                # 模板、站点骨架、安装器源码与单文件模板
+    ├── assets/                # 模板、站点骨架、安装器源码、脚本运行时 assets 与单文件模板
     ├── tests/
     ├── pyproject.toml
     └── uv.lock
@@ -76,6 +76,18 @@ uv run --project tolaria-docs-kit python tolaria-docs-kit/scripts/init_project.p
 - 文档目录统一为 `references/`，放面向人类可读的完整中文文档，不叫 `docs/`。
 - `scripts/` 保持扁平放独立脚本；多模块可导入包放在 skill 根目录（如 `evidence_cache/`），用 `python -m <package>` 或 `[project.scripts]` 入口调用，不在 `scripts/` 里再嵌一层包目录。
 - `SKILL.md` 是唯一入口：frontmatter 写 `name` / `description`，正文给出触发条件、能力边界与 `references/` 索引。
+
+## assets 规范
+
+`assets/` 放**随 skill 分发的非 Python 静态资源与模板**；业务逻辑脚本放 `scripts/` 或可导入包目录，不要混进 `assets/`。`tolaria-docs-kit` 按以下约定组织：
+
+- `assets/templates/`：脚手架模板，按生成到目标项目的落点分组：`scripts/` → 目标 `.scripts/`（其子目录 `scripts/assets/` → 目标 `.scripts/assets/`）、`init_hugo_env/` → `.init_hugo_env/`、`site/` → `.web/`、`common/` → 仓库根、`vault/` → vault 根、`mode-docs/` 与 `mode-code/` → 按模式写入仓库根。
+- 模板扩展名区分渲染方式：
+  - `.tpl`：由 `init_project.py` 渲染 `{{UPPER_SNAKE}}` 占位符并去掉 `.tpl` 扩展名（如 `hugo.yaml.tpl` → `hugo.yaml`）。
+  - `.template`：运行时由脚本读取的资源，由 `init_project.py` 原样复制（例如 `assets/templates/scripts/assets/*.template` → 目标 `.scripts/assets/`，并由 `sync_build.py` 打包进 `sync_build.pyz` 的 `assets/` 供自解压）。
+- 脚本私有资源放在对应脚本目录的 `assets/` 下（例如 `.scripts/assets/`），文件名带 `.template`。
+- `assets/installer-src/`：`py-scaffold-kit` 的安装器业务积木（`.pyfrag`）与配方（`recipe.json`、`install_hugo.json`），由 `scripts/build_installer.py` 拼装生成 `assets/templates/init_hugo_env/install_hugo.py`；生成物不手改。
+- 测试与静态检查产物（`__pycache__/`、`.ruff_cache/`、`.pytest_cache/`）不得进入 `assets/` 模板树；`init_project.py` 复制模板时会跳过这些缓存目录。
 
 ## 脚本只考虑机器调用
 

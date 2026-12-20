@@ -27,13 +27,16 @@
 ├── views/                  # 可选：项目自定义视图（skill 不预置，按需创建）
 ├── .init_hugo_env/
 │   └── install_hugo.py     # py-scaffold-kit 拼装的单文件脚本：安装 Hugo extended + Hextra + d2
-├── .scripts/               # uv 项目：wiki_build / wiki_builders / build_diagrams / deploy_hugo
+├── .scripts/               # uv 项目：wiki_build / wiki_builders / build_diagrams / deploy_hugo / sync_build / sync_bundle / sync_ffs + assets/ 运行时资源
 ├── .web/                   # 默认渲染器 Hugo + Hextra 站点（其他渲染器可另设站点目录，如 .web-blume/）
 ├── justfile                # 统一命令入口
 ├── README.md               # 站点首页（Tolaria Guide）
 ├── AGENTS.md               # 文档库协作规范
 ├── TOLARIA.md              # Tolaria 通用约定
 ├── deploy.config.example.toml
+├── sync.config.example.toml
+├── .syncignore             # sync_build 额外排除规则（纯 .gitignore 语法）
+├── .syncprotect            # sync_build 防覆盖保护规则（纯 .gitignore 语法，保护各机器独立配置）
 ├── .gitignore
 └── <project>.code-workspace
 ```
@@ -62,12 +65,15 @@
 │   └── TOLARIA.md          # Tolaria 通用约定（不进入 Hugo 构建）
 ├── .init_hugo_env/
 │   └── install_hugo.py
-├── .scripts/
+├── .scripts/               # 含 wiki_build / build_diagrams / deploy_hugo / sync_build / sync_bundle / sync_ffs + assets/
 ├── .web/
-├── justfile                # 统一 app-*、pre-docs、hugo-*、build、deploy
+├── justfile                # 统一 app-*、pre-docs、hugo-*、build、deploy、sync-build
 ├── README.md               # 项目级 README（介绍代码与仓库结构）
 ├── AGENTS.md               # 项目级 AGENTS（代码/文档分工与产物联动）
 ├── deploy.config.example.toml
+├── sync.config.example.toml
+├── .syncignore
+├── .syncprotect
 ├── .gitignore
 └── <project>.code-workspace
 ```
@@ -82,9 +88,10 @@
 
 一体化不是把代码塞进文档目录，而是统一命令入口 + 单向产物管道：
 
-1. **统一入口**：根 `justfile` 提供 `app-build`、`app-test`、`app-dist`、`pre-docs`、`hugo-*`、`build`、`deploy`。
+1. **统一入口**：根 `justfile` 提供 `app-build`、`app-test`、`app-dist`、`pre-docs`、`hugo-*`、`build`、`deploy`、`sync-build`。
 2. **单向产物钩子 `pre-docs`**：`hugo-convert` 依赖 `pre-docs`（默认调用 `app-dist`）。当需要发布 `app/` 的构建产物（如 `.pyz`、`.zip`、校验和或自动生成的 CLI 参考）时，在 `app-dist` 中把产物写入 `docs-vault/attachments/app/`。
 3. **文档只引用 vault 内附件**：笔记用 `[下载](attachments/app/<file>)` 引用；`wiki_build.py` 会把 `docs-vault/attachments/` 复制到 `.web/static/attachments/`。文档源不引用 `.web/` 或 `app/` 的临时目录。
+4. **两种发布/构建路径**：`deploy`（`deploy_hugo.py`）在本地构建静态站并原子替换远端产物目录；`sync-build`（`sync_build.py`）把未被 `.gitignore` 排除的源码同步到服务器持久工作区，由服务器自己运行 `uv` / `just` 构建，或用 `--mode archive` 生成与 FreeFileSync 14 兼容的同步包（含 `.ffs_gui` / `.ffs_batch` / 启动器 / 内嵌资源的单文件 `sync_build.pyz`，由目标端的 FreeFileSync 完成合并，或 `sync_build.pyz --mode apply` 等价落盘），各机器独立配置通过纯 gitignore 语法的 `.syncignore`（额外排除）与 `.syncprotect`（防覆盖保护）管理。
 
 ## 单 vault 两层文档模型：发布区与 Meta 元文档区
 

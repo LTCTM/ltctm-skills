@@ -6,6 +6,7 @@ import argparse
 import importlib.util
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -75,7 +76,7 @@ def build(scaffold_kit: Path, force: bool = False) -> tuple[Path, bool]:
     updated = not TEMPLATE_OUTPUT.exists() or TEMPLATE_OUTPUT.read_bytes() != generated.read_bytes()
     if updated:
         TEMPLATE_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        TEMPLATE_OUTPUT.write_bytes(generated.read_bytes())
+        shutil.copyfile(generated, TEMPLATE_OUTPUT)
     return TEMPLATE_OUTPUT, updated
 
 

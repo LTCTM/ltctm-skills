@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+if [ "$#" -lt 1 ]; then
+    echo "Usage: ./apply-sync.sh /path/to/target-project [--batch]" >&2
+    exit 2
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export SYNC_LEFT="$here/files"
+export SYNC_RIGHT="$1"
+FFS_BIN=$(command -v FreeFileSync 2>/dev/null || command -v freefilesync 2>/dev/null || true)
+if [ -z "$FFS_BIN" ]; then
+    echo "FreeFileSync executable not found on PATH" >&2
+    exit 1
+fi
+if [ "${2:-}" = "--batch" ]; then
+    exec "$FFS_BIN" "$here/{{FFS_BATCH_FILE}}"
+else
+    exec "$FFS_BIN" "$here/{{FFS_GUI_FILE}}"
+fi

@@ -138,6 +138,63 @@ uv run --project .scripts .scripts/wiki_build.py --strict [选项]
 
 错误：`config_invalid`（配置缺失或字段非法）、`host_env_missing`（`host_env` 指向的环境变量为空）、`output_missing`（产物目录不存在或为空，应先运行站点构建）、`ssh_failed`（SSH 返回非零，`error.exit_code` 保留原始退出码）、`bad_args`。
 
+### `sync_build.py`
+
+把未忽略源码推送到 Linux 服务器并在远端构建（默认模式），或打成 **FreeFileSync 14 兼容的同步包**（默认 `tar.gz`）手动发送到另一台电脑。本地 `sync_build.py` + `sync_ffs.py` 运行在 `.scripts` uv 环境中并使用 `lxml` 生成 `.ffs_gui`/`.ffs_batch`；分发给目标机器的单文件 `sync_build.pyz` 由 `sync_bundle.py` 加内嵌 `pathspec` 与 `.scripts/assets/` 模板打包而成（自包含，目标端无需安装第三方包），可直接 `python sync_build.pyz` 运行（支持 `apply` / `apply-bundle` / `extract-resources`）。同步模式与 `b.py` 示例见 [freefilesync-modes.md](freefilesync-modes.md)，XML/过滤器细节与来源见 [freefilesync-compat.md](freefilesync-compat.md)。
+
+```bash
+# SSH 远端同步 + 构建（默认 --mode ssh）
+uv run --project .scripts .scripts/sync_build.py [选项]
+
+# 打包 FreeFileSync 兼容压缩包（默认 tar.gz；--mirror 为镜像模式，例子见 freefilesync-modes.md）
+uv run --project .scripts .scripts/sync_build.py --mode archive [--mirror] [--include-protected] [--out PATH] [--format zip]
+
+# 目标端不装 FreeFileSync 时等价应用压缩包
+uv run --project .scripts .scripts/sync_build.py --mode apply --archive PKG.tar.gz --dest DIR [--mirror] [--cmd CMD]
+```
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--repo-root PATH` | 脚本上级目录 | 仓库根 |
+| `--mode ssh\|archive\|apply\|write-ffs\|extract-resources`（本地 `sync_build.py`） | `ssh` | `ssh`：推送源码并远端构建；`archive`：生成 FreeFileSync 兼容同步包；`apply`：把压缩包应用到本地目录（委托 `sync_bundle.run_apply`）；`write-ffs`：本地用 lxml 写 `.ffs_gui`/`.ffs_batch`/启动脚本；`extract-resources`：自解压内嵌 assets 模板。`sync_build.pyz` 仅支持 `apply`（默认）、`apply-bundle`、`extract-resources` |
+| `--config PATH` | `<repo-root>/sync.config.toml` | 同步配置 TOML（`ssh_user`、`host_env`、`remote_base`、`remote_name`、`build_command`、`exclude`、`protect`、`sync_variant`、`compare`、`deletion_policy`、`versioning_folder`）；`archive` 模式下不存在也可运行 |
+| `--ignore-file PATH` | `<repo-root>/.syncignore` | 额外排除规则文件，纯 `.gitignore` 语法 |
+| `--protect-file PATH` | `<repo-root>/.syncprotect` | 防覆盖保护规则文件，纯 `.gitignore` 语法 |
+| `--out PATH` | `archive`：`<repo-root>/<project>-sync.tar.gz`；`write-ffs`/`extract-resources`：`.` | `archive` 输出路径（相对路径按 `--repo-root` 解析）；项目名取根 `pyproject.toml` 的 `project.name`，回退目录名 |
+| `--format zip\|tar.gz` | 按 `--out` 后缀推断，否则 `tar.gz` | 压缩格式：默认 `tar.gz`（文件多且小更划算）；`.zip` 后缀推断为 `zip`，`.tar.gz` / `.tgz` / `.tar` 推断为 `tar.gz` |
+| `--sync-variant update\|mirror\|two-way` / `--mirror` | `update` | FreeFileSync 同步方向：Update 只新增/覆盖不删；Mirror 删除目标端未忽略/未保护的多余文件（`--mirror` 是快捷方式）；Two-way 双向合并（用 `sync.ffs_db`） |
+| `--compare content\|time-size\|size` | `content` | FreeFileSync 对比模式；源码同步默认按内容对比 |
+| `--deletion-policy recycle-bin\|permanent\|versioning` | `archive`：`recycle-bin`；`ssh`：`permanent` | FreeFileSync 删除策略；`versioning` 需配合 `--versioning-folder` |
+| `--include-protected` | 关闭 | `archive` 模式：把 `.syncprotect` 文件也放进 `files/`（手动首次部署用；FreeFileSync 配置里仍保持排除保护） |
+| `--exclude PATTERN` / `--protect PATTERN` | 无 | 追加 gitignore 风格规则，可重复传入；与 `.syncignore`、`.syncprotect`、`sync.config.toml` 数组合并 |
+| `--ssh-user` / `--host-env` / `--remote-base` / `--remote-name` / `--cmd` | 读 `sync.config.toml` | 覆盖 SSH 登录用户、主机环境变量名、`$HOME` 下远端目录（默认 `builds/<project>`）与远端/目标构建命令（默认 `uv run --project .scripts just build`） |
+| `--no-build` / `--stage-only` | 关闭 | `ssh` 模式只同步不构建 / 只上传到 `<remote>.incoming` 并写 FreeFileSync 配置，不修改 `$dest` 也不构建 |
+| `--archive PATH` / `--dest PATH` / `--bundle PATH` | 无 | `apply` 的压缩包与目标目录 / `apply-bundle` 的已解压目录与目标目录 |
+| `--target PATH` / `--left` / `--right` / `--project` | 无 | `write-ffs`：烘焙字面量源/目标路径到 `.ffs_gui`/`.ffs_batch`（带 `--target` 时不生成启动器脚本） |
+| `--no-git` | 关闭 | 不用 `git ls-files`，强制使用内置 `.gitignore` 文件遍历 |
+| `--dry-run` | 关闭 | 只输出计划 JSON；不写压缩包、不发起 SSH 连接（也不要求主机环境变量已设置） |
+
+**同步包结构与保护语义**：
+- `archive` 压缩包包含：`files/`、`<project>.ffs_gui`、`<project>.ffs_batch`（FreeFileSync 14 `XmlFormat="23"`，`<Filter>` 使用 `<Item>` 子节点且 `<SizeMax Unit="None">0</SizeMax>`）、`apply-sync.cmd`、`apply-sync.sh`（设置 `SYNC_LEFT`/`SYNC_RIGHT` 后调起 FreeFileSync；Windows 默认打开 GUI 供人工预览合并）、`sync_build.pyz`（内嵌 `pathspec` 与 assets 模板的自包含单文件 zipapp，Python 3.11+ 直接 `python sync_build.pyz` 运行）、`.sync-payload.json`、`SYNC-README.md`。
+- `.gitignore` 普通规则翻译为 FreeFileSync `<Exclude>`（无斜杠加 `*\` 前缀，如 `*.log` → `*\*.log`、`build/` → `*\build\`）；`!` 反选按官方手册的双文件夹对例外法生成第二条 `<Pair>`（第一条本地 `<Exclude>` 放普通排除，第二条本地 `<Include>` 放反选模式）；`.syncprotect` 与 `sync.ffs_db`/`sync.ffs_lock` 放全局 `<Exclude>`，所有 Pair 生效。
+- `archive` 默认从 `files/` 省略 `.syncprotect` 文件（`skipped_protected` 列出），防止手动解压覆盖目标机配置；传 `--include-protected` 才包含。
+- `ssh` / `apply` 使用同一引擎（`.sync-build-files` / `.sync-build-protect` 清单）：目标端已存在的受保护文件绝不覆盖，缺失时首次写入，本地删除受保护文件也不清理远端；默认删除上次受管但本次移除的文件；`--mirror` 再清理目标端未被 `.gitignore`/`.syncignore`/`.syncprotect` 覆盖且不在本次源码中的文件（完整示例见 [freefilesync-modes.md](freefilesync-modes.md)）。SSH 负载与压缩包同构，远端通过 `sync_build.pyz --mode apply-bundle` 执行同一逻辑，服务器无需 `.git`。
+- 远端构建日志输出到 stderr，本地 stdout 只输出一行 JSON。
+
+`archive` 成功输出（节选）：
+
+```json
+{"schema_version": 1, "ok": true, "mode": "archive", "dry_run": false, "using_git": true, "project": "demo", "sync_variant": "update", "compare": "content", "deletion_policy": "recycle-bin", "count": 242, "bytes": 1254800, "files": ["README.md", "..."], "excluded": ["local_notes.md"], "protected": ["app/sensitive_api_config.json"], "skipped_protected": ["app/sensitive_api_config.json"], "archive": "C:\\work\\demo-sync.tar.gz", "format": "tar.gz", "ffs": {"ffs_gui": "demo.ffs_gui", "ffs_batch": "demo.ffs_batch", "launcher_cmd": "apply-sync.cmd", "launcher_sh": "apply-sync.sh", "readme": "SYNC-README.md", "pyz": "sync_build.pyz"}, "warnings": []}
+```
+
+`apply` 成功输出：
+
+```json
+{"schema_version": 1, "ok": true, "mode": "apply", "dry_run": false, "dest": "D:\\work\\demo", "build": null, "files": 242, "written": 242, "deleted": ["b.py"], "skipped_protected": [], "mirror": true}
+```
+
+错误：`config_invalid`（配置缺失/非法、TOML 解析失败、不安全路径或指向仓库外的符号链接）、`host_env_missing`（`host_env` 指向的环境变量为空）、`python_too_old`（本地 `sync_build.py` 运行在 Python < 3.11，缺标准库 `tomllib`）、`no_files`（应用 `.gitignore` 与 `.syncignore` 后无可同步文件，拒绝执行以防误清远端）、`archive_failed`（压缩包写入失败）、`apply_failed`（解压/校验/落盘失败）、`write_ffs_failed`（生成 FreeFileSync 配置失败）、`extract_failed`（自解压资源失败）、`build_failed`（`--mode apply --cmd` 返回非零，`error.exit_code`）、`ssh_missing`（本机找不到 `ssh`）、`sync_failed`（本地读取/打包源流失败）、`ssh_failed`（SSH 连接或远端同步/构建返回非零，`error.exit_code` 保留原始退出码）、`bad_args`。
+
 ## 典型调用流程
 
 ```bash
@@ -151,14 +208,22 @@ uv run --no-project python ./my-wiki/.init_hugo_env/install_hugo.py ./my-wiki/.w
 uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/build_diagrams.py --check
 uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/wiki_build.py --strict
 
-# 4. 需要部署时配置 deploy.config.toml，然后：
+# 4. 需要部署静态产物时配置 deploy.config.toml，然后：
 uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/deploy_hugo.py --site-dir .web
+
+# 5. 需要让服务器自己构建源码（或打包 FreeFileSync 兼容压缩包发到另一台电脑）时：
+uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/sync_build.py --mode archive --dry-run
+uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/sync_build.py --mode archive [--mirror]
+# 配置 sync.config.toml 并在服务器上装好工具链后：
+uv run --project ./my-wiki/.scripts ./my-wiki/.scripts/sync_build.py --mode ssh [--mirror]
+# 另一台 Windows 电脑可直接用自包含的 sync_build.pyz 落盘（也可用 FreeFileSync GUI）：
+python ./sync_build.pyz --mode apply --archive ./my-wiki-sync.tar.gz --dest D:\work\my-wiki
 ```
 
-agent 遇到失败时按 `error.kind` 与 `error.code` 分支处理：`conflict/files_exist` 读取 `error.files` 后决定是否 `--force`；`verify/*` 读取 `error.errors` / `error.warnings` 修正笔记、d2 源或配置；`error/d2_missing` 先运行 `install_hugo.py`；`error/output_missing` 先执行站点构建；`usage/bad_args` 修正参数。
+agent 遇到失败时按 `error.kind` 与 `error.code` 分支处理：`conflict/files_exist` 读取 `error.files` 后决定是否 `--force`；`verify/*` 读取 `error.errors` / `error.warnings` 修正笔记、d2 源或配置；`error/d2_missing` 先运行 `install_hugo.py`；`error/output_missing` 先执行站点构建；`error/config_invalid` / `host_env_missing` 检查 `sync.config.toml` 或 `deploy.config.toml` 与环境变量；`usage/bad_args` 修正参数。
 
 ## 维护约束
 
-- 修改 `scripts/` 下的 CLI 时同步更新本页、`SKILL.md`、`references/build-and-deploy.md` 与测试断言，保持三处一致。
-- `assets/templates/scripts/` 下的脚本会写入目标项目，改动后需运行本 skill 的 pytest（含在临时目录实际生成项目并跑 `wiki_build` / `build_diagrams` 的测试）与 `ruff check`。
+- 修改 `scripts/` 下的 CLI 时同步更新本页、`SKILL.md`、`references/build-and-deploy.md` 与测试断言，保持三处一致；涉及 FreeFileSync 兼容格式时同步更新 `references/freefilesync-compat.md`。
+- `assets/templates/scripts/` 下的脚本（含 `sync_build.py`、`sync_bundle.py`、`sync_ffs.py`）与 `assets/templates/scripts/assets/` 下的运行时资源模板（`.template`）会写入目标项目 `.scripts/`，改动后需运行本 skill 的 pytest（含在临时目录实际生成项目并跑 `wiki_build` / `build_diagrams` / `sync_build` 的测试）与 `ruff check`。
 - 本 skill 不引用宿主项目路径；需要定位 `py-scaffold-kit` 时用 `--scaffold-kit` 或 `PY_SCAFFOLD_KIT`。

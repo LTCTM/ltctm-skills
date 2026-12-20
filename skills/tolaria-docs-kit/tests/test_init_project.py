@@ -29,6 +29,12 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
         ".scripts/wiki_builders.py",
         ".scripts/build_diagrams.py",
         ".scripts/deploy_hugo.py",
+        ".scripts/sync_build.py",
+        ".scripts/sync_bundle.py",
+        ".scripts/sync_ffs.py",
+        ".scripts/assets/apply-sync.cmd.template",
+        ".scripts/assets/apply-sync.sh.template",
+        ".scripts/assets/SYNC-README.md.template",
         ".scripts/pyproject.toml",
         ".init_hugo_env/install_hugo.py",
         ".web/hugo.yaml",
@@ -37,7 +43,10 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
         ".web/assets/css/custom.css",
         "justfile",
         ".gitignore",
+        ".syncignore",
+        ".syncprotect",
         "deploy.config.example.toml",
+        "sync.config.example.toml",
         "my-wiki.code-workspace",
     ):
         assert (target / relative).is_file(), relative
@@ -62,6 +71,7 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
     assert "# 我的文档" in home
     assert f"date: {init_project.date.today().isoformat()}" in home
     assert 'remote_name = "my-wiki"' in (target / "deploy.config.example.toml").read_text(encoding="utf-8")
+    assert "pathspec" in (target / ".scripts" / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
@@ -162,7 +172,7 @@ def test_templates_leave_hugo_braces_and_no_unrendered_tokens(tmp_path: Path) ->
     leftovers = [
         str(path.relative_to(target))
         for path in target.rglob("*")
-        if path.is_file() and (path.suffix in text_suffixes or path.name in {"justfile", ".gitignore"})
+        if path.is_file() and (path.suffix in text_suffixes or path.name in {"justfile", ".gitignore", ".syncignore", ".syncprotect"})
         for token in ("{{PROJECT_", "{{SITE_", "{{DATE}}", "{{REPO_MENU}}", "{{VAULT_LABEL}}")
         if token in path.read_text(encoding="utf-8")
     ]

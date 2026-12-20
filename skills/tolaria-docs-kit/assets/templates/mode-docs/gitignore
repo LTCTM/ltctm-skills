@@ -11,6 +11,11 @@
 # Tolaria app files (machine-specific, never commit)
 .laputa/settings.json
 
+# 本地环境变量与密钥（模板可提交 .env.example）
+.env
+.env.*
+!.env.example
+
 # 项目内部目录（默认 .cache/，可改为任意名字并同步修改这里）与虚拟环境
 /.cache/
 .venv/
@@ -28,8 +33,9 @@
 *.swp
 *.swo
 
-# 部署配置（各自本地填写，模板见 deploy.config.example.toml）
+# 部署与源码同步配置（各自本地填写，模板见 deploy.config.example.toml / sync.config.example.toml）
 /deploy.config.toml
+/sync.config.toml
 
 __pycache__/
 .pytest_cache/
