@@ -25,7 +25,9 @@ _width: wide
 
 ## 写作与发布边界
 
-- 可发布笔记只放在 `docs-vault/README.md` 与 `docs-vault/docs/` 下；`type: Meta` 的笔记（如 `AGENTS.md`、`TOLARIA.md`、`docs-vault/docs/meta/*.md`）不发布，发布正文里不要用 wikilink 链接它们。
+- 可发布笔记只放在 `docs-vault/README.md` 与 `docs-vault/docs/` 下；内部 Meta 文档（`docs-vault/AGENTS.md`、`docs-vault/TOLARIA.md` 与 `docs-vault/meta/**`，其中 `meta/` 与 `docs/` 平级）不发布，发布正文里不要用 wikilink 链接它们。
+- `docs-vault/` 根目录下的每个内容子目录都要有 `index.md`（`docs/index.md`、`docs/<内容块>/index.md`、`meta/index.md`）；`types/` 不需要 `index.md`，`attachments/`、`diagrams/` 是资源目录，不写笔记。
+- 每个被笔记使用的 `type` 都要在 `docs-vault/types/<kebab-case>.md` 有对应说明文档，frontmatter 给出 `_icon` 与 `_color`，正文说明用途与写法；类型一览与颜色/图标登记在 `docs-vault/TOLARIA.md`，新增或修改类型时同步更新类型文档与该表。
 - 功能、版本与平台支持以官方文档和仓库为准，写明核对日期；无法核实的标「待核实」，不把推测写成事实。
 - 保留笔记中的全部原始官方网址；引用第三方资料时明确标注「第三方」。
 - 修改笔记、移动文件或调整 `index.md` 链接后，检查 wikilink 与侧边栏排序约定（见 `docs-vault/AGENTS.md`）。

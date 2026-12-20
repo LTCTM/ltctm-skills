@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import init_project
@@ -18,7 +19,11 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
         "README.md",
         "AGENTS.md",
         "TOLARIA.md",
+        "docs/index.md",
         "docs/getting-started/index.md",
+        "meta/index.md",
+        "types/guide.md",
+        "types/meta.md",
         "attachments/.gitkeep",
         "diagrams/.gitkeep",
         ".scripts/wiki_build.py",
@@ -40,9 +45,14 @@ def test_mode_docs_creates_vault_at_root(tmp_path: Path) -> None:
 
     assert not (target / "docs-vault").exists()
     assert not (target / "app").exists()
-    assert not (target / "types").exists()
+    assert not (target / "docs" / "meta").exists()
     assert not (target / "views").exists()
     assert not (target / ".web" / "assets" / "icons").exists()
+
+    # vault 根目录下每个内容子目录都要有 index.md（资源目录与类型目录除外）
+    for directory in ("docs", "docs/getting-started", "meta"):
+        assert (target / directory / "index.md").is_file(), directory
+    assert not (target / "types" / "index.md").exists()
 
     config = yaml.safe_load((target / ".web" / "hugo.yaml").read_text(encoding="utf-8"))
     assert config["title"] == "我的文档"
@@ -65,7 +75,11 @@ def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
         "docs-vault/README.md",
         "docs-vault/AGENTS.md",
         "docs-vault/TOLARIA.md",
+        "docs-vault/docs/index.md",
         "docs-vault/docs/getting-started/index.md",
+        "docs-vault/meta/index.md",
+        "docs-vault/types/guide.md",
+        "docs-vault/types/meta.md",
         "docs-vault/attachments/.gitkeep",
         ".web/hugo.yaml",
         ".scripts/wiki_build.py",
@@ -77,8 +91,14 @@ def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
 
     assert not (target / "TOLARIA.md").exists()
     assert not (target / "docs").exists()
-    assert not (target / "docs-vault" / "types").exists()
+    assert not (target / "meta").exists()
+    assert not (target / "docs-vault" / "docs" / "meta").exists()
     assert not (target / "docs-vault" / "views").exists()
+
+    # docs-vault 根目录下每个内容子目录都要有 index.md（资源目录与类型目录除外）
+    for directory in ("docs", "docs/getting-started", "meta"):
+        assert (target / "docs-vault" / directory / "index.md").is_file(), directory
+    assert not (target / "docs-vault" / "types" / "index.md").exists()
 
     workspace = json.loads((target / "my-tool.code-workspace").read_text(encoding="utf-8"))
     assert [folder["path"] for folder in workspace["folders"]] == [".", "app", "docs-vault", ".web"]
@@ -88,6 +108,46 @@ def test_mode_code_creates_app_and_docs_vault(tmp_path: Path) -> None:
 
     config = yaml.safe_load((target / ".web" / "hugo.yaml").read_text(encoding="utf-8"))
     assert [item["name"] for item in config["menu"]["main"]] == ["搜索"]
+
+
+@pytest.mark.parametrize(("mode", "vault_rel"), [("docs", "."), ("code", "docs-vault")])
+def test_every_used_type_has_doc_with_icon_and_color(tmp_path: Path, mode: str, vault_rel: str) -> None:
+    target = tmp_path / f"typed-{mode}"
+    assert init_project.main([str(target), "--mode", mode]) == 0
+    vault = target if vault_rel == "." else target / vault_rel
+    types_dir = vault / "types"
+
+    used_types: set[str] = set()
+    for path in vault.rglob("*.md"):
+        if types_dir in path.parents:
+            continue
+        text = path.read_text(encoding="utf-8")
+        match = re.match(r"\A---\n(.*?)\n---", text, re.DOTALL)
+        if match is None:
+            continue
+        meta = yaml.safe_load(match.group(1)) or {}
+        if str(meta.get("type") or "").strip():
+            used_types.add(str(meta["type"]).strip())
+
+    documented: dict[str, tuple[dict[str, object], str]] = {}
+    for path in sorted(types_dir.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        match = re.match(r"\A---\n(.*?)\n---\n(.*)", text, re.DOTALL)
+        assert match is not None, path
+        meta = yaml.safe_load(match.group(1)) or {}
+        if meta.get("type") != "Type":
+            continue
+        name = next(line[2:].strip() for line in match.group(2).splitlines() if line.startswith("# "))
+        documented[name] = (meta, match.group(2))
+
+    assert used_types <= documented.keys(), f"missing type docs: {sorted(used_types - documented.keys())}"
+    tolaria = (vault / "TOLARIA.md").read_text(encoding="utf-8")
+    assert not (types_dir / "index.md").exists()
+    for name, (meta, body) in documented.items():
+        assert meta.get("_icon"), f"{name}: missing _icon"
+        assert meta.get("_color"), f"{name}: missing _color"
+        assert "## 适用范围" in body, f"{name}: missing explanation"
+        assert f"`{name}`" in tolaria and f"`{meta['_icon']}`" in tolaria and f"`{meta['_color']}`" in tolaria, f"{name}: missing from TOLARIA.md"
 
 
 def test_templates_leave_hugo_braces_and_no_unrendered_tokens(tmp_path: Path) -> None:

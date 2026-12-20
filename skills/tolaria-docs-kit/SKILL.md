@@ -1,13 +1,13 @@
 ---
 name: tolaria-docs-kit
-description: 搭建并维护「Tolaria 文档库 + Hugo/Hextra Wiki 构建 + 代码」一体化项目。支持两种架构：以文档为本体（vault 在仓库根目录）与以代码为本体（app/ 程序 + docs-vault/ 文档库 + pre-docs 产物钩子）。提供基于 Hugo + Hextra 的 wiki_build / build_diagrams / deploy_hugo 脚本（uv 项目）、零依赖单文件 .init_hugo_env/install_hugo.py、.web 站点骨架（含笔记类型徽标、宽屏样式、llms.txt）、可配置的侧边栏 weight / sidebar_order / sidebar_group_order 多策略排序、d2 流程图规范与双层 AGENTS.md 模板。默认渲染器为 Hugo + Hextra，转换核心通过 Builder 注册表与渲染器解耦，可按 --target 扩展其他静态站渲染器（例如 Blume）。当用户提到 Tolaria、docs-vault、wiki_build、Hugo + Hextra 文档站、Blume 或多渲染器文档站、把评测/知识库接入代码仓库、搭建文档即代码（docs-as-code）或笔记侧边栏排序时使用，即使用户没有明确说出本 skill 名称。
+description: 搭建并维护「Tolaria 文档库 + Hugo/Hextra Wiki 构建 + 代码」一体化项目。支持两种架构：以文档为本体（vault 在仓库根目录）与以代码为本体（app/ 程序 + docs-vault/ 文档库 + pre-docs 产物钩子）。提供基于 Hugo + Hextra 的 wiki_build / build_diagrams / deploy_hugo 脚本（uv 项目）、零依赖单文件 .init_hugo_env/install_hugo.py、.web 站点骨架（含笔记类型徽标、宽屏样式、llms.txt）、每个 type 的类型说明文档（types/，含颜色与图标）、docs/ 与 meta/ 平级且各内容子目录带 index.md 的 vault 结构、可配置的侧边栏 weight / sidebar_order / sidebar_group_order 多策略排序、d2 流程图规范与双层 AGENTS.md 模板。默认渲染器为 Hugo + Hextra，转换核心通过 Builder 注册表与渲染器解耦，可按 --target 扩展其他静态站渲染器（例如 Blume）。当用户提到 Tolaria、docs-vault、wiki_build、Hugo + Hextra 文档站、Blume 或多渲染器文档站、把评测/知识库接入代码仓库、搭建文档即代码（docs-as-code）或笔记侧边栏排序时使用，即使用户没有明确说出本 skill 名称。
 ---
 
 # tolaria-docs-kit
 
 把「Tolaria vault → wikilink/frontmatter 转换 → 静态站渲染 → SSH 部署」链路快速装进新项目，或给已有代码仓库补上独立的 `docs-vault/` 文档层。默认渲染器是 Hugo + Hextra；转换核心与渲染器通过 `Builder` 分离，可按 [references/renderers.md](references/renderers.md) 扩展 Blume 等其他静态站渲染器。
 
-当前版本：`0.1.0`（以 `pyproject.toml` 的 `version` 为准）。
+版本号以 `pyproject.toml` 的 `version` 为准，本文件不重复记录。
 
 ## 什么时候用
 
@@ -38,7 +38,7 @@ description: 搭建并维护「Tolaria 文档库 + Hugo/Hextra Wiki 构建 + 代
 - **旧构建清理**：默认每次 `wiki_build.py` 会先清除旧构建产物（内容、附件以及 Hugo 的 `public`/`resources` 或 Blume 的 `dist`/`.blume`/`.blume-verify`），推荐保留默认；如果用户需要保留旧产物做对比或快速预览，再说明可用 `--no-clean`。
 - **部署（仅当用户要部署时）**：确认 `deploy.config.toml` 的 `ssh_user`、`host_env`（存放服务器主机名/IP 的环境变量名）、`remote_base`、`remote_name`；确认 SSH 密钥/端口是否已写入 `~/.ssh/config`；确认产物目录是否就是默认的 `<site-dir>/public`，非 Hugo 渲染器（如 Blume 的 `.web-blume/dist`）需要 `--out`。
 - **站点工具安装（仅当需要安装或更新 Hugo/Hextra/d2 时）**：确认复用系统已有 Hugo（默认，需 >= 0.146.0）还是强制站点内副本 `--own`（CI 推荐）；是否需要固定版本（`--tool-version hugo=...` / `hextra=...`）；是否需要 `--force` 强制重装。单文件安装器有大量可选参数，第一次安装前先说明默认行为。
-- **分类与视图**：本 skill 不预置 `types/`、`views/` 或图标；询问是否需要自定义笔记类型徽标（`types/<type>.md` 的 `_icon` / `_color`，并自行在 `.web/assets/icons/note-types/` 放入对应 SVG）或视图；无特殊要求则不创建，并说明 `type: Meta` 是保留的内部文档类型、不发布。
+- **分类与视图**：脚手架会生成 `types/` 类型文档——项目使用的每个 `type`（默认 `Guide`、`Meta`）都要有对应的 `types/<kebab-case>.md`，说明用途、适用范围与写法，并在 frontmatter 给出 `_icon` 与 `_color`；`types/` 不需要 `index.md`，类型一览与约定写进 `TOLARIA.md` 的「类型（Types）」一节；新增 `type` 时必须同步补充类型文档并更新该表。`views/` 仍不预置、按需创建；站点标题徽标还要求 `.web/assets/icons/note-types/<icon>.svg` 存在同名 SVG（skill 不预置 SVG）。开始前询问是否需要自定义类型、图标或视图，并说明 `type: Meta` 是保留的内部文档类型、不发布。
 
 询问方式：一次只给 3–5 个关键问题，并标出默认选项与影响，不要把全部高级参数倾倒给用户；动手前用一句话复述将采用的配置（例如「默认按 wikilink 顺序排序、目录组与页面组自动分组，需要改为按标题排序吗？」）。
 
@@ -69,14 +69,14 @@ uv run --project .scripts just hugo-build     # 严格校验，默认清理旧�
 
 ## 维护与修改规则
 
-1. **先分清三个根目录**：`repo_root`（放 `.scripts/`、`.web/`、`justfile`）、`vault_root`（放 `README.md`、`docs/`、`attachments/`、`diagrams/`；`types/` 可选）、`site_dir`（默认 `.web/`）。`wiki_build.py` 与 `build_diagrams.py` 会自动探测 `docs-vault/`，也支持 `--repo-root` / `--root` / `--site-dir` 覆盖。
+1. **先分清三个根目录**：`repo_root`（放 `.scripts/`、`.web/`、`justfile`）、`vault_root`（放 `README.md`、`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`；`docs/` 与 `meta/` 平级，且根下每个内容子目录都要有 `index.md`；`types/` 是类型文档目录、不需要 `index.md`；资源目录 `attachments/`、`diagrams/` 除外；每个 `type` 在 `types/` 有对应说明文档，类型一览写进 `TOLARIA.md`）、`site_dir`（默认 `.web/`）。`wiki_build.py` 与 `build_diagrams.py` 会自动探测 `docs-vault/`，也支持 `--repo-root` / `--root` / `--site-dir` 覆盖。
 2. **不要手改生成物**：`.web/content/`、`.web/public/`、`.web/resources/`、`.web/themes/`、`.web/static/attachments/` 以及 `attachments/diagrams/*.svg` 都是构建产物；改站点外观改 `.web/hugo.yaml`、`.web/layouts/`、`.web/assets/css/custom.css`，改图改 `diagrams/*.d2`。默认转换会先清理旧构建产物（内容、附件以及 Hugo/Blume 的 `public`/`resources`/`dist` 等）再重建，避免旧页面和旧附件残留；只有显式传 `--no-clean` 才保留旧产物。
 3. **排序不要写死**：默认按入口页 wikilink 顺序（目录组与页面组分组）。需要调整时按层级选择，详见 [references/writing-and-ordering.md](references/writing-and-ordering.md)：
    - 单页钉住位置：frontmatter 写整数 `weight`（在 `links` / `links-interleaved` / `weight` 模式下生效，自动序号跳过已占用值）。
    - 单目录改策略：`index.md` 写 `sidebar_order`（`links`、`links-interleaved`、`weight`、`title`、`date-desc`、`date-asc`、`filename`）与 `sidebar_group_order`（`auto`、`dirs-first`、`pages-first`）。
    - 全站改默认：`wiki_build.py --sidebar-order ... --sidebar-group-order ...`。
 4. **单一权威出口**：跨页结论只写在入口页，单款细节只写在单页；保留所有原始官方网址，无法核实的标 `verification: 待核实`。
-5. **区分发布区与 Meta 元文档区，不预置分类**：`README.md` 与 `docs/**` 是发布区，只写面向读者的内容；仓库内部文档（构建、脚本、justfile 配方、协作约定）统一写 `type: Meta` + `_width: wide`，放根目录（`AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`）或 `docs/meta/`。`Meta` 是本 skill 的保留类型：`wiki_build.py` 会跳过 `type: Meta` 的笔记，其余 `type`、`types/`、`views/` 由项目按需自定义（skill 不预置具体定义）；不要为 `.scripts/` 另建第二套 docs 系统，项目细节不写进发布正文。详见 [references/architecture.md](references/architecture.md)。
+5. **区分发布区、Meta 元文档区与类型文档**：`README.md` 与 `docs/**` 是发布区，只写面向读者的内容；仓库内部文档（构建、脚本、justfile 配方、协作约定）统一写 `type: Meta` + `_width: wide`，放根目录（`AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`）或 `meta/`（与 `docs/` 平级，入口页 `meta/index.md`）。每个被笔记使用的 `type` 都要在 `types/<kebab-case>.md` 有对应说明文档（`type: Type`、`_icon`、`_color`、正文说明用途与写法）；`types/` 不设 `index.md`，类型一览与颜色/图标登记在 `TOLARIA.md`，新增 `type` 时同步补文档与登记表。`Meta` 是本 skill 的保留类型：`wiki_build.py` 只从 `README.md` 与 `docs/<内容块>/` 读取发布笔记，`meta/`、`types/` 与 `type: Meta` 笔记都不会发布；`views/` 由项目按需自定义。不要为 `.scripts/` 另建第二套 docs 系统，项目细节不写进发布正文。详见 [references/architecture.md](references/architecture.md)。
 6. **渲染器可扩展**：默认 `--target hugo`；新增渲染器时在 `.scripts/wiki_builders.py` 继承 `Builder` 并用 `@register_builder` 注册（配合独立 `--site-dir`、站点骨架与 `justfile` 配方），不要改共享的 vault 解析、wikilink 转换与 `order_children` 排序逻辑。完整契约与 Blume 示例见 [references/renderers.md](references/renderers.md)。
 
 ## 构建、部署与渲染器
@@ -88,5 +88,5 @@ uv run --project .scripts just hugo-build     # 严格校验，默认清理旧�
 ## 测试与模板维护
 
 - 运行测试与静态检查：`uv run --project <skill-dir> pytest` 与 `uv run --project <skill-dir> ruff check <skill-dir>/scripts <skill-dir>/tests`。
-- 项目模板集中在 `assets/templates/`（`scripts/`、`init_hugo_env/`、`site/`、`vault/`、`mode-docs/`、`mode-code/`）。修改模板后直接运行上述测试，覆盖脚手架结构、双模式构建与单文件安装器行为。
+- 项目模板集中在 `assets/templates/`（`scripts/`、`init_hugo_env/`、`site/`、`vault/`、`mode-docs/`、`mode-code/`）。`vault/types/` 为脚手架默认类型 `Guide`、`Meta` 生成说明文档（不生成 `types/index.md`），类型一览写在 `vault/TOLARIA.md`；新增默认类型时同步补模板、`TOLARIA.md` 类型表与测试。修改模板后直接运行上述测试，覆盖脚手架结构、双模式构建与单文件安装器行为。
 - **不要手改 `assets/templates/init_hugo_env/install_hugo.py`**：它的业务积木与配方在 `assets/installer-src/install_hugo/`。需要调整版本、文案或安装逻辑时改那里的 `.pyfrag` / `install_hugo.json`，再运行 `python <skill-dir>/scripts/build_installer.py`（自动定位同级的 `py-scaffold-kit`，或用 `--scaffold-kit` 指定），重新拼装并校验分支纯度。通用积木（如 `net.download`、`core.paths`）的改动在 `py-scaffold-kit` 里进行。

@@ -4,7 +4,7 @@
 
 | 字段 | 写在哪 | 作用 | 是否进入 Hugo |
 | --- | --- | --- | --- |
-| `type` | 所有笔记 | 笔记类型，由项目自定义（`types/<type>.md` 可选，存在时读取 `_icon` / `_color`；站点需有对应的 `.web/assets/icons/note-types/<icon>.svg` 才渲染标题徽标）；`Meta` 为保留类型（项目内部文档，不发布） | `Meta` 跳过；其余转换为 `type: docs` 与 `params.noteType` |
+| `type` | 所有笔记 | 笔记类型；每个 type 必须在 `types/<kebab-case>.md` 有对应说明文档，frontmatter 给出 `_icon` / `_color`，正文说明用途与写法（站点还需对应的 `.web/assets/icons/note-types/<icon>.svg` 才渲染标题徽标）；`Meta` 为保留类型（内部文档，不发布）；类型一览与颜色/图标登记在 `TOLARIA.md`（`types/` 不需要 `index.md`） | `Meta` 跳过；其余转换为 `type: docs` 与 `params.noteType` |
 | `date` | 可发布笔记 | `lastmod`；**晚于当天的日期会被 Hugo 静默跳过（草稿开关）** | 是（`lastmod`） |
 | `related_to` | 笔记 / 类型 | Tolaria 关系，指向所属入口页 | 否 |
 | `_width: wide` | 所有笔记 | Tolaria 宽屏编辑 | 否 |

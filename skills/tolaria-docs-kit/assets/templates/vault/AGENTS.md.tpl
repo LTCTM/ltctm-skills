@@ -19,7 +19,7 @@ _width: wide
 
 - 标题、正文与结论使用中文；文件名使用英文 kebab-case，一个文件只写一个主题。
 - 每篇文档以合适的 `type` frontmatter 和唯一的中文 H1 开头，H1 只写主题名或产品名，不加「专题：」「操作手册：」等前缀；定位与范围放在紧随其后的首个引用块（构建时会提取为页面 `description`）。
-- 所有笔记写 `_width: wide`；新笔记先选项目定义的 `type`（可选的类型定义放 `types/`），并保留 `related_to` 指向所属入口页。
+- 所有笔记写 `_width: wide`；新笔记先选项目定义的 `type`，并保留 `related_to` 指向所属入口页。
 - 站内笔记一律用 wikilink：`[[docs/<块>/index]]`、`[[docs/<块>/page|显示文字]]`，路径从 vault 根写起；不要写成 `[文字](docs/...)`。Markdown 链接语法只用于站外网址与 `attachments/` 资源。
 - Markdown 超链接的 `[文字](url)` 中只写纯文本，不要嵌套行内代码、加粗或斜体；需要强调命令名时把行内代码放在链接外。
 - 修改、移动或重命名笔记时，同步更新所有指向它的 wikilink；保留原文已有的官方网址，不得删除、缩写或凭记忆重写。
@@ -28,9 +28,11 @@ _width: wide
 
 ## 类型与入口页
 
-- 发布区笔记的 `type` 由项目按需在 `types/` 中定义（若 `types/<type>.md` 存在，`_icon` / `_color` 会用于站点标题徽标）；本 skill 不预置具体分类。
-- `Meta` 是本 skill 保留的类型：`type: Meta` 标记项目内部文档，不进入站点发布。
-- 每个内容块放在 `docs/<内容块>/`，必须有 `index.md` 作为入口页，并在根 `README.md` 的内容地图中登记。
+- 每个被笔记使用的 `type` 都必须在 `types/<kebab-case>.md` 有对应文档：frontmatter 写 `type: Type`、`_icon`、`_color`、`_order` 与 `_width: wide`，正文首个 H1 写类型名并说明用途、适用范围与写法；`types/` 不设 `index.md`，类型一览与颜色/图标登记在 `TOLARIA.md` 的「类型（Types）」一节，新增、重命名或删除 `type` 时同步维护类型文档与该表。
+- `types/*.md` 中的 `_icon` / `_color` 会用于站点标题徽标；站点还需在 `.web/assets/icons/note-types/<icon>.svg` 放入同名 SVG（skill 不预置图标）。
+- `Meta` 是本 skill 保留的类型：`type: Meta` 标记项目内部文档，不进入站点发布；对应文档为 `types/meta.md`。
+- vault 根目录下的每个内容子目录都要有 `index.md` 作为入口页：`docs/index.md`、`docs/<内容块>/index.md`、`meta/index.md`；`types/` 不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 除外。
+- 每个内容块放在 `docs/<内容块>/`，必须有 `index.md` 作为入口页，并在根 `README.md` 的内容地图与 `docs/index.md` 中登记。
 - `README.md` 与各目录 `index.md` 必须直接链接其全部直属子页面（或子目录的 `index.md`），否则 `--strict` 构建会报错。
 - 入口页与汇总页不单独维护过期日期：`date` 取所有子页面中最新的日期，子页面更新后同步更新入口页。
 
@@ -38,14 +40,14 @@ _width: wide
 
 仓库内部文档（构建、脚本、协作约定）与发布区分开，但仍在同一个 Tolaria vault 内：
 
-- 仓库级规范放根目录（`AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`）；工程约定文档统一放 `docs/meta/`（Markdown、kebab-case）。统一写 `type: Meta` 与 `_width: wide`。
-- `Meta` 是保留类型：`wiki_build.py` 会跳过 `type: Meta` 的笔记（即使放在 `docs/` 内容块目录里也不会发布），`--strict` 不把它们当作必须链接的子页。
-- 复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 types/views/index 或独立构建体系；本 skill 不预置任何 `types/`、`views/` 定义，由项目按需自建。
+- 仓库级规范放根目录（`AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`）；工程约定文档统一放 `meta/`（与 `docs/` 平级，入口页 `meta/index.md`；Markdown、kebab-case）。统一写 `type: Meta` 与 `_width: wide`。
+- `Meta` 是保留类型：`wiki_build.py` 只从 `README.md` 与 `docs/<内容块>/` 读取发布笔记，`meta/` 下的文档不参与发布；即使 `type: Meta` 的笔记放在 `docs/` 内容块目录里也会被跳过，`--strict` 不把它们当作必须链接的子页。
+- 复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 types/views/index 或独立构建体系；项目已生成 `types/` 类型文档，`views/` 仍按需自建。
 - 工程文档多到影响内容 vault 浏览时，改用 `mode=code`（独立的 `docs-vault/`），而不是在代码目录里嵌套第二套 docs 系统。
 
 ## 发布、日期与草稿
 
-- `README.md` 是发布区首页；`AGENTS.md`、`TOLARIA.md`、`build-and-dist.md`（如存在）以及 `type: Meta` 的笔记（如 `docs/meta/*.md`）属于内部 Meta 文档，不进入站点正文；不要在可发布笔记里用 wikilink 链接它们，也不要在发布区写入仓库内部命令、justfile 配方或脚本布局。
+- `README.md` 是发布区首页；`AGENTS.md`、`TOLARIA.md`、`build-and-dist.md`（如存在）、`meta/**`、`types/**` 以及 `type: Meta` 的笔记属于内部文档（不发布），不进入站点正文；不要在可发布笔记里用 wikilink 链接它们，也不要在发布区写入仓库内部命令、justfile 配方或脚本布局。
 - 不要在源 frontmatter 里写站点生成器专用字段（`title`、`description`、`slug`、`lastmod`、`cascade`、`menu`、`seo` 等）；`weight`、`sidebar_order`、`sidebar_group_order` 是允许的排序字段。
 - **未来日期即草稿**：Hugo 默认不构建 `date` 晚于当天的页面，且不报错、不警告。正式页面不要误写未来日期；需要打草稿时故意写未来日期，发布当天改回实际日期。
 - **完整更新同步 `date`**：按官方资料完整核对并改写某篇笔记后，把 `date` 改为实际更新当天；只改错字、补断链等局部修订不必改日期。

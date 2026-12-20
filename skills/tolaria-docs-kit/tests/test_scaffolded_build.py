@@ -60,6 +60,9 @@ def test_generated_wiki_build_and_diagram_check(tmp_path: Path, mode: str) -> No
     assert "![图](/attachments/images/demo.svg)" in text
     frontmatter = yaml.safe_load(text.split("---\n", 2)[1])
     assert frontmatter["weight"] == 5
+    guide_frontmatter = yaml.safe_load((out / "getting-started" / "_index.md").read_text(encoding="utf-8").split("---\n", 2)[1])
+    assert guide_frontmatter["params"]["noteIcon"] == "compass"
+    assert guide_frontmatter["params"]["noteColor"] == "#3b82f6"
     assert (target / ".web" / "static" / "attachments" / "images" / "demo.svg").is_file()
 
     # 不依赖 d2 二进制：build_diagrams 在存在 .d2 源码但缺 SVG 时给出可读错误
@@ -81,16 +84,21 @@ def test_meta_notes_are_not_published(tmp_path: Path) -> None:
     # 即使放在发布内容块目录里、且没被 index.md 链接，type: Meta 也不参与发布和 --strict 校验
     hidden = target / "docs" / "getting-started" / "hidden.md"
     hidden.write_text("---\ntype: Meta\n_width: wide\n---\n\n# 内部说明\n\n不发布。\n", encoding="utf-8")
-    internal = target / "docs" / "meta" / "notes.md"
-    internal.parent.mkdir(parents=True)
+    # meta/ 与 docs/ 平级，其 index.md 与内部笔记都不发布
+    internal = target / "meta" / "notes.md"
+    internal.parent.mkdir(parents=True, exist_ok=True)
     internal.write_text("---\ntype: Meta\n_width: wide\n---\n\n# 其他内部说明\n", encoding="utf-8")
+    assert (target / "meta" / "index.md").is_file()
 
     build = run_python(scripts / "wiki_build.py", "--repo-root", str(target), "--strict")
     assert build.returncode == 0, build.stdout + build.stderr
     out = target / ".web" / "content"
+    assert (out / "_index.md").is_file()
     assert (out / "getting-started" / "_index.md").is_file()
     assert not (out / "getting-started" / "hidden.md").exists()
     assert not (out / "meta").exists()
+    assert not (out / "docs").exists()
+    assert not (out / "types").exists()
 
 
 def test_wiki_build_clean_removes_old_site_outputs(tmp_path: Path) -> None:

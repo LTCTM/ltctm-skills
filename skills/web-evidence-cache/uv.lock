@@ -264,7 +264,7 @@ wheels = [
 
 [[package]]
 name = "web-evidence-cache"
-version = "0.1.0"
+version = "2026.12.20.1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },

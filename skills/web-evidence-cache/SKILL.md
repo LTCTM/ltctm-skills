@@ -7,7 +7,7 @@ description: Collect, cache, and reuse web evidence with a local SQLite index an
 
 本地网页证据索引：把「什么时候、从哪个 URL、读到了哪些事实」记进 SQLite，并用 Markdown 记录批量导入导出。缓存不是事实来源——写进文档的结论仍必须引用原始 URL 与观察日期，不能把缓存本身当作来源。
 
-当前版本：`0.1.0`（以 `pyproject.toml` 的 `version` 为准；包代码通过 `importlib.metadata` 读取）。
+版本号以 `pyproject.toml` 的 `version` 为准，本文件不重复记录；包代码通过 `importlib.metadata` 读取。
 
 ## 安装与调用
 

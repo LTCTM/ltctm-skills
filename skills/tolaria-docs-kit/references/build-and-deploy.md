@@ -80,7 +80,7 @@ d2 查找顺序：`<repo_root>/<site_dir>/bin/d2(.exe)` → 系统 `PATH`。支�
 
 `justfile` 会把 `.web/bin` 临时放到子进程 `PATH` 最前，因此 `hugo-dev` / `hugo-build` 优先使用项目内 Hugo。多渲染器项目可为额外渲染器增加独立配方（例如 Blume 的 `blume-convert` / `blume-build`），默认 `hugo-*` 配方不变；转换器通过 `--target` 选择渲染器、`--site-dir` 隔离站点目录，接入方式见 [references/renderers.md](renderers.md)。
 
-> 本页的命令、justfile 配方与部署说明属于**内部 Meta 文档**范畴，应写在仓库根目录的 `build-and-dist.md` 或 `docs/meta/*.md` 里（`type: Meta`，不发布），不要混入发布区 `docs/` 的工具页或指南。
+> 本页的命令、justfile 配方与部署说明属于**内部 Meta 文档**范畴，应写在仓库根目录的 `build-and-dist.md` 或 `meta/*.md` 里（`meta/` 与 `docs/` 平级，`type: Meta`，不发布），不要混入发布区 `docs/` 的工具页或指南。
 
 > `scaffolds` / `scaffolds-check` / `install-hugo` 的配方内部都用 `uv run --no-project python`，不依赖 `.scripts` 第三方依赖；但若外层写成 `uv run --project .scripts just install-hugo`，uv 会在启动 `just` 之前先同步 `.scripts/.venv`。裸机首次自举请直接运行 `install_hugo.py`，或用已有的全局 `just` / `uvx --from rust-just just install-hugo`，之后再执行需要 `.scripts` 环境的 `hugo-dev` / `hugo-build` / `test`。
 

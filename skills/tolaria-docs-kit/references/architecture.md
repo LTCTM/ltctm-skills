@@ -5,7 +5,9 @@
 把「知识管理（Tolaria）」「静态站点生成（Hugo + Hextra）」与「程序代码」放在同一个 Git 仓库里，同时保持各自边界清晰：
 
 - 写作者只在 vault 里写 Markdown、wikilink 和 d2，不需要懂 Hugo 模板。
-- 转换器只认固定约定（`README.md` + `docs/<块>/index.md` + `attachments/` + `diagrams/`；`types/` 可选，仅用于标题徽标），不绑定具体业务目录。
+- 转换器只认固定约定（`README.md` + `docs/<块>/index.md` + `attachments/` + `diagrams/`；`types/` 供类型说明与标题徽标读取），不绑定具体业务目录；`meta/` 与 `docs/` 平级，只放内部 Meta 文档、不发布。
+- vault 根目录下的每个内容子目录都要有 `index.md` 入口页（`docs/index.md`、`docs/<块>/index.md`、`meta/index.md`）；`types/` 是类型文档目录、不需要 `index.md`，资源目录 `attachments/`、`diagrams/` 不写笔记。
+- 每个被笔记使用的 `type` 都要在 `types/<kebab-case>.md` 有对应说明文档（`type: Type`、`_icon`、`_color`、正文说明用途与写法）；类型一览与颜色/图标登记在 `TOLARIA.md`。
 - 站点目录 `.web/` 完全可重建，生成物不进 Git。
 
 ## 模式一：以文档为本体（`--mode docs`）
@@ -14,12 +16,16 @@
 <project>/
 ├── attachments/            # 图片、附件、d2 生成的 SVG、供下载的产物
 ├── diagrams/               # d2 源码（按内容块建子目录）
-├── docs/                   # 可发布内容块，每块必须有 index.md；type: Meta 的笔记不发布
-│   ├── getting-started/
-│   │   └── index.md
-│   └── meta/               # 可选：工程约定等内部 Meta 文档（type: Meta，不发布）
-├── types/                  # 可选：项目自定义类型（skill 不预置）；_icon / _color 用于标题徽标
-├── views/                  # 可选：项目自定义视图（skill 不预置）
+├── docs/                   # 可发布内容区：本目录有 index.md，每个内容块也必须有 index.md
+│   ├── index.md            # docs/ 入口页（仅供 Tolaria 导航，不发布正文）
+│   └── getting-started/
+│       └── index.md
+├── meta/                   # 与 docs/ 平级：工程约定等内部 Meta 文档（type: Meta，不发布）
+│   └── index.md            # meta/ 入口页，链接本目录下的 Meta 笔记
+├── types/                  # 类型说明文档：每个 type 一份，含 _icon / _color；不需要 index.md（一览见 TOLARIA.md）
+│   ├── guide.md            # Guide 类型说明
+│   └── meta.md             # Meta 类型说明
+├── views/                  # 可选：项目自定义视图（skill 不预置，按需创建）
 ├── .init_hugo_env/
 │   └── install_hugo.py     # py-scaffold-kit 拼装的单文件脚本：安装 Hugo extended + Hextra + d2
 ├── .scripts/               # uv 项目：wiki_build / wiki_builders / build_diagrams / deploy_hugo
@@ -40,13 +46,19 @@
 ```text
 <project>/
 ├── app/                    # 程序本体（如 Python uv 项目，独立 pyproject.toml）
-├── docs-vault/             # 整个文档是一个独立 Tolaria vault
-│   ├── attachments/
-│   ├── diagrams/
-│   ├── docs/
-│   │   └── meta/           # 可选：内部 Meta 文档（type: Meta，不发布）
-│   ├── types/              # 可选：项目自定义类型（skill 不预置）
-│   ├── views/              # 可选：项目自定义视图（skill 不预置）
+├── docs-vault/             # 整个文档是一个独立 Tolaria vault；根下每个内容子目录都有 index.md
+│   ├── attachments/        # 资源目录，不写笔记
+│   ├── diagrams/           # d2 源码目录，不写笔记
+│   ├── docs/               # 可发布内容区，含 index.md 入口页
+│   │   ├── index.md
+│   │   └── getting-started/
+│   │       └── index.md
+│   ├── meta/               # 与 docs/ 平级：内部 Meta 文档（type: Meta，不发布）
+│   │   └── index.md
+│   ├── types/              # 类型说明文档：每个 type 一份，含 _icon / _color；不需要 index.md（一览见 TOLARIA.md）
+│   │   ├── guide.md
+│   │   └── meta.md
+│   ├── views/              # 可选：项目自定义视图（skill 不预置，按需创建）
 │   ├── README.md           # 文档库首页（wikilink 以 docs-vault/ 为根）
 │   ├── AGENTS.md           # 文档库写作与排序规范
 │   └── TOLARIA.md          # Tolaria 通用约定（不进入 Hugo 构建）
@@ -82,17 +94,19 @@
 
 | 区域 | 文件 | 类型 | 是否发布 | 写什么 |
 | --- | --- | --- | --- | --- |
-| 发布区 | `README.md`、`docs/**` 中 `type` 不是 `Meta` 的笔记 | 由项目自定义（skill 不预置分类） | 是 | 面向读者的内容；不写仓库内部命令、justfile 配方、脚本布局或内部文档路径 |
-| Meta 元文档区 | 根目录 `AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`，以及 `docs/meta/*.md` 等 `type: Meta` 笔记 | `Meta`（本 skill 保留类型） | 否 | 构建/脚本/协作约定、命令速查、部署与模板说明 |
+| 发布区 | `README.md`、`docs/**` 中 `type` 不是 `Meta` 的笔记 | 由项目自定义；每个 `type` 在 `types/` 有说明文档（含 `_icon` / `_color`） | 是 | 面向读者的内容；不写仓库内部命令、justfile 配方、脚本布局或内部文档路径 |
+| Meta 元文档区 | 根目录 `AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`，以及 `meta/` 目录（与 `docs/` 平级，入口页 `meta/index.md`）等 `type: Meta` 笔记 | `Meta`（本 skill 保留类型） | 否 | 构建/脚本/协作约定、命令速查、部署与模板说明 |
 
 规则：
 
-- **`Meta` 是保留类型**：`wiki_build.py` 跳过 `type: Meta` 的笔记——即使它放在 `docs/<内容块>/` 里也不会进入站点，`--strict` 也不把它当作必须链接的子页。其余 `type` 由项目自行定义。
-- **不要套娃**：工程约定文档统一放 `docs/meta/`（或根目录），本身就是同一个 vault 的 Meta 笔记（`type: Meta` + `_width: wide`）；复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 `types/`、`views/`、`index` 或独立构建。
-- **不预置分类与视图**：本 skill 不自带 `types/` 与 `views/` 定义，不同项目的分类方法差异很大；项目需要时自行在 `types/*.md` 写类型元数据（`_icon` / `_color` 会用于标题徽标）、在 `views/*.yml` 建视图，不存在时构建器自动忽略。
-- **物理位置服从职责**：仓库级规范放根目录；工程约定文档放 `docs/meta/`，由根目录的 `AGENTS.md` / `build-and-dist.md` 提供入口。
+- **`Meta` 是保留类型**：`wiki_build.py` 只从 `README.md` 与 `docs/<内容块>/` 读取发布笔记，`meta/` 下的文档不会进入站点；即使 `type: Meta` 的笔记放在 `docs/<内容块>/` 里也会被跳过，`--strict` 也不把它当作必须链接的子页。其余 `type` 由项目自行定义。
+- **目录入口页齐全**：vault 根目录下的每个内容子目录都要有 `index.md`——`docs/index.md`、每个内容块的 `docs/<块>/index.md`、`meta/index.md` 及其子目录；资源目录 `attachments/`、`diagrams/` 不写笔记。
+- **meta 与 docs 平级**：`meta/` 直接放在 vault 根目录（`docs-vault/meta/` 或 `docs` 模式的仓库根 `meta/`），不要嵌套成 `docs/meta/`。
+- **不要套娃**：工程约定文档统一放 `meta/`（或根目录），本身就是同一个 vault 的 Meta 笔记（`type: Meta` + `_width: wide`）；复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 `types/`、`views/`、`index` 或独立构建。
+- **类型文档齐全**：脚手架在 `types/` 为每个默认类型（`Guide`、`Meta`）生成说明文档并给出 `_icon` / `_color`；`types/` 不设 `index.md`，类型一览、颜色与图标统一维护在 `TOLARIA.md` 的「类型（Types）」一节。新增 `type` 时必须同步新增 `types/<kebab-case>.md` 并更新 `TOLARIA.md` 类型表。`views/` 仍不预置，项目需要时自行在 `views/*.yml` 建视图；`types/` 与 `views/` 不存在时构建器自动忽略。
+- **物理位置服从职责**：仓库级规范放根目录；工程约定文档放 `meta/`，由 `meta/index.md` 与根目录的 `AGENTS.md` / `build-and-dist.md` 提供入口。
 - **放不下就换模式**：如果项目工程文档很多、混在内容 vault 里影响浏览，应改用 `code` 模式把 `docs-vault/` 独立出来，而不是在 `.scripts/` 里再搭一套文档体系。
-- **发布区不泄露内部细节**：`docs/` 里的工具页只写公开工具本身的用法与选型；本仓库的 justfile、目录结构、构建命令等放 Meta 文档（如 `build-and-dist.md`、`docs/meta/*.md`），不写进发布正文。
+- **发布区不泄露内部细节**：`docs/` 里的工具页只写公开工具本身的用法与选型；本仓库的 justfile、目录结构、构建命令等放 Meta 文档（如 `build-and-dist.md`、`meta/*.md`），不写进发布正文。
 
 ## 渲染器扩展
 
@@ -105,7 +119,7 @@
 | 概念 | 默认值 | 作用 | 覆盖参数 |
 | --- | --- | --- | --- |
 | `repo_root` | `.scripts/` 的上级目录 | 定位 `.web/`、`deploy.config.toml` | `--repo-root` |
-| `vault_root` | 若 `<repo_root>/docs-vault/` 存在则用它，否则用 `repo_root` | 读取 `README.md`、`docs/`、`attachments/`、`diagrams/`（`types/` 可选） | `--root` |
+| `vault_root` | 若 `<repo_root>/docs-vault/` 存在则用它，否则用 `repo_root` | 读取 `README.md`、`docs/`、`meta/`、`types/`、`attachments/`、`diagrams/`（`docs/` 与 `meta/` 平级；`views/` 可选） | `--root` |
 | `site_dir` | `.web` | Hugo 站点目录（相对 `repo_root`） | `--site-dir` |
 
 因此同一套 `.scripts/` 无需修改即可同时服务两种模式；`justfile` 中也无需写平台相关的路径判断。
@@ -120,7 +134,7 @@
 
 - `hugo.yaml`：中文 FlexSearch、`llms.txt` 与每页 Markdown 输出、亮暗主题、DeepSeek / 通义千问上下文菜单（`{markdown_url}` 由 `head-end.html` 在浏览器端补全为绝对 URL）。
 - `layouts/docs/single.html` 与 `list.html`：覆盖 Hextra 的 docs 布局，在 H1 前渲染 `custom/note-type-icon.html`。
-- `layouts/_partials/custom/note-type-icon.html`：读取转换器写入的 `params.noteIcon` / `params.noteColor`，仅当 `assets/icons/note-types/<icon>.svg` 存在时渲染图标；skill 不预置图标，项目按需放入自己的 SVG。
+- `layouts/_partials/custom/note-type-icon.html`：读取转换器从 `types/*.md` 写入的 `params.noteIcon` / `params.noteColor`，仅当 `assets/icons/note-types/<icon>.svg` 存在时渲染图标；skill 不预置 SVG，项目按类型文档给出的 `_icon` 名称放入对应文件。
 - `assets/css/custom.css`：宽屏 94% 宽度、站内链接橘黄色、类型徽标配色。
 
 升级 Hextra 版本后，应对照新版主题 diff `layouts/docs/single.html` 与 `list.html`，确认 partial 名称和 CSS 类名没有变化。
