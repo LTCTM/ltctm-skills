@@ -1,0 +1,36 @@
+# 压缩包与临时产物
+*.tar*
+*.zip
+
+# d2 流程图生成物（SVG 由 CI / 本地构建生成，不提交）
+*.svg
+*.png
+# 例外：站点内手写的 SVG 资产（如笔记类型图标）不是 d2 生成物
+!/.web/assets/icons/**
+
+# Tolaria app files (machine-specific, never commit)
+.laputa/settings.json
+
+# 项目内部目录（默认 .cache/，可改为任意名字并同步修改这里）与虚拟环境
+/.cache/
+.venv/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Editors
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# 部署配置（各自本地填写，模板见 deploy.config.example.toml）
+/deploy.config.toml
+
+__pycache__/
+.pytest_cache/
+.ruff_cache/

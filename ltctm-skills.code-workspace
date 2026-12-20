@@ -1,0 +1,99 @@
+{
+  "folders": [
+    {
+      "name": "ltctm-skills",
+      "path": "."
+    },
+    {
+      "name": "py-scaffold-kit",
+      "path": "skills/py-scaffold-kit"
+    },
+    {
+      "name": "tolaria-docs-kit",
+      "path": "skills/tolaria-docs-kit"
+    },
+    {
+      "name": "web-evidence-cache",
+      "path": "skills/web-evidence-cache"
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/*.pyc": true,
+      "**/*.pyo": true,
+      "**/.pytest_cache": true,
+      "**/.ruff_cache": true,
+      "**/.mypy_cache": true,
+      "**/.pytype": true,
+      "**/.hypothesis": true,
+      "**/.cache": true
+    },
+    "search.exclude": {
+      "**/__pycache__": true,
+      "**/*.pyc": true,
+      "**/*.pyo": true,
+      "**/.pytest_cache": true,
+      "**/.ruff_cache": true,
+      "**/.mypy_cache": true,
+      "**/.pytype": true,
+      "**/.hypothesis": true,
+      "**/.cache": true,
+      "**/.venv": true
+    },
+    "files.watcherExclude": {
+      "**/__pycache__/**": true,
+      "**/.pytest_cache/**": true,
+      "**/.ruff_cache/**": true,
+      "**/.mypy_cache/**": true,
+      "**/.pytype/**": true,
+      "**/.hypothesis/**": true,
+      "**/.cache/**": true,
+      "**/.venv/**": true
+    }
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Test: py-scaffold-kit (full)",
+        "type": "debugpy",
+        "request": "launch",
+        "module": "pytest",
+        "cwd": "${workspaceFolder:py-scaffold-kit}",
+        "python": "${workspaceFolder:py-scaffold-kit}/.venv/Scripts/python.exe",
+        "console": "integratedTerminal",
+        "justMyCode": false,
+        "env": {
+          "PYTHONUTF8": "1"
+        }
+      },
+      {
+        "name": "Test: tolaria-docs-kit (full)",
+        "type": "debugpy",
+        "request": "launch",
+        "module": "pytest",
+        "cwd": "${workspaceFolder:tolaria-docs-kit}",
+        "python": "${workspaceFolder:tolaria-docs-kit}/.venv/Scripts/python.exe",
+        "console": "integratedTerminal",
+        "justMyCode": false,
+        "env": {
+          "PYTHONUTF8": "1"
+        }
+      },
+      {
+        "name": "Test: web-evidence-cache (full)",
+        "type": "debugpy",
+        "request": "launch",
+        "module": "pytest",
+        "cwd": "${workspaceFolder:web-evidence-cache}",
+        "python": "${workspaceFolder:web-evidence-cache}/.venv/Scripts/python.exe",
+        "console": "integratedTerminal",
+        "justMyCode": false,
+        "env": {
+          "PYTHONUTF8": "1"
+        }
+      }
+    ]
+  }
+}

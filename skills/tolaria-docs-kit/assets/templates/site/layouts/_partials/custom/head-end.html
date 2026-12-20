@@ -1,0 +1,28 @@
+{{/* 构建时若 baseURL 是 `/`，{markdown_url} 会是 `/page.md` 这样的相对地址。
+   浏览器加载后把它补成当前站点的完整 URL，避免 AI 入口拿到无法定位 host 的链接。 */}}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const toAbsolute = (value) => {
+      try {
+        return new URL(value, window.location.href).href;
+      } catch {
+        return value;
+      }
+    };
+
+    const aiHosts = ["chat.deepseek.com", "www.qianwen.com"];
+    document.querySelectorAll(".hextra-page-context-menu-dropdown a[href]").forEach((link) => {
+      const url = new URL(link.href, window.location.href);
+      if (!aiHosts.includes(url.hostname)) return;
+
+      const prompt = url.searchParams.get("q");
+      if (!prompt) return;
+
+      url.searchParams.set(
+        "q",
+        prompt.replace(/(^|\s)(\/\S+|https?:\/\/\S+)/, (_match, space, target) => space + toAbsolute(target)),
+      );
+      link.href = url.href;
+    });
+  });
+</script>

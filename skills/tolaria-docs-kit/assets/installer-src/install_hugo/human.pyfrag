@@ -1,0 +1,80 @@
+"""Project-specific human blocks for the install_hugo.py scaffold."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD business.install_hugo.catalog >>>
+_TOOL_DATA = load_data("install_hugo.json")
+configure_catalog(_TOOL_DATA.get("catalog", {}), _TOOL_DATA.get("errors", {}), _TOOL_DATA.get("levels", {}))
+
+
+Cli.LABELS.update(
+    {
+        "version_help": "显示安装器自身版本，不安装任何东西",
+        "check_help": "只读检查当前状态，不下载、不写入；已满足退出 0，否则 1",
+        "dry_run_help": "只打印本次计划，不下载、不写入",
+        "own_help": "不用系统 Hugo，强制用 <站点目录>/bin 里的副本",
+        "yes_help": "跳过交互确认（别处已装、清理 ~/.bashrc 等）；危险卸载仍需对应开关",
+        "force_help": "已装同版本也强制重装或升级",
+        "defaults": "默认行为:",
+        "installed": "已安装时:",
+        "uninstall": "卸载:",
+        "examples": "示例:",
+        "exit_codes": "退出码：0 成功或已满足；1 失败；2 参数错误或非交互缺必答项；130 已取消",
+        "doc": "文档",
+    }
+)
+
+_BASE_PROGRAM_NAME = Cli.program_name
+
+
+@staticmethod
+def _program_name(fallback: str) -> str:
+    name = Path(sys.argv[0]).name
+    if name.startswith("ltctm-install"):
+        return name
+    return _BASE_PROGRAM_NAME(fallback)
+
+
+Cli.program_name = _program_name
+# <<< SCAFFOLD business.install_hugo.catalog <<<
+
+# >>> SCAFFOLD business.install_hugo.cli >>>
+import argparse
+import sys
+
+
+def build_parser() -> argparse.ArgumentParser:
+    _EPILOG = _TOOL_DATA.get("cli_epilog", {})
+    _CONTEXT = locals()
+    epilog = Cli.epilog(**{key: Cli.format_text(value, _CONTEXT) for key, value in _EPILOG.items()})
+    parser = Cli.parser(Cli.program_name("install_hugo.py"), "安装 Hugo extended 与 Hextra 主题到指定站点目录（不改系统 Hugo）", version=__version__, epilog=epilog)
+    parser.add_argument("site", type=Path, metavar="站点目录", help="站点目录：Hugo 装到 <站点目录>/bin，Hextra 装到 <站点目录>/themes/hextra")
+    parser.add_argument("--tool-version", action="append", metavar="名字=版本", help=f"hugo=... 或 hextra=...，可重复；不填取最新（回退 Hugo {HUGO_VERSION} / Hextra {HEXTRA_VERSION}）")
+    Cli.add_common(parser, force=True)
+    parser.add_argument("--own", dest="own", action="store_true", help=Cli.LABELS["own_help"])
+    return parser
+
+
+def requested_versions(args: argparse.Namespace) -> tuple[str | None, str | None]:
+    pinned = Cli.tool_versions(args.tool_version, primary="hugo", allowed={"hugo", "hextra"}, allow_bare=False)
+    return pinned.get("hugo"), pinned.get("hextra")
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+    site = args.site.expanduser().resolve()
+    if not site.is_dir():
+        raise KitError("site.missing", site=str(site))
+    hugo_version, hextra_version = requested_versions(args)
+    if args.check:
+        sys.exit(check(site, hugo_version=hugo_version, hextra_version=hextra_version, own=args.own))
+    if args.dry_run:
+        dry_run(site, hugo_version=hugo_version, hextra_version=hextra_version, own=args.own, force=args.force)
+        return
+    run_install(site, hugo_version=hugo_version, hextra_version=hextra_version, own=args.own, force=args.force)
+
+
+if __name__ == "__main__":
+    entrypoint(main)
+# <<< SCAFFOLD business.install_hugo.cli <<<

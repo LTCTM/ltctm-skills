@@ -1,0 +1,46 @@
+/* 正文链接配色：站内链接用橘黄色，外部链接保留 Hextra 默认蓝色。 */
+.content a[href^="/"] {
+  color: #ea580c;
+}
+
+.content a[href^="/"]:hover {
+  color: #c2410c;
+}
+
+.dark .content a[href^="/"] {
+  color: #fb923c;
+}
+
+.dark .content a[href^="/"]:hover {
+  color: #fdba74;
+}
+
+/* 宽屏下把页面、导航栏和页脚扩展到视口宽度的 94%，正文不再受 72rem 限制。 */
+@media (min-width: 1280px) {
+  :root {
+    --hextra-max-page-width: 94%;
+    --hextra-max-content-width: 100%;
+    --hextra-max-navbar-width: 94%;
+    --hextra-max-footer-width: 94%;
+  }
+}
+
+/* 标题行的笔记类型徽标：颜色/图标来自 types/*.md，见 layouts/_partials/custom/note-type-icon.html。
+   浅底色用 color-mix 从同一颜色派生，亮/暗色主题都能看清。 */
+.note-type-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.4em;
+  vertical-align: -0.06em;
+  border-radius: 0.3em;
+  color: var(--note-type-color, currentColor);
+  background: color-mix(in srgb, var(--note-type-color, currentColor) 14%, transparent);
+}
+
+.note-type-icon svg {
+  width: 0.8em;
+  height: 0.8em;
+}

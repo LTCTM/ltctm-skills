@@ -1,0 +1,312 @@
+"""Machine-branch blocks: config files, JS global packages, Git for Windows."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD config.files >>>
+import copy
+import json
+import re
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def read_toml_string(path: Path, key: str) -> str | None:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    value = data.get(key)
+    return value if isinstance(value, str) else None
+
+
+def set_toml_string(path: Path, key: str, value: str) -> bool:
+    if read_toml_string(path, key) == value:
+        emit("skip", "config.toml_present", path=str(path), key=key, value=value)
+        return False
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    statement = f'{key} = "{value}"'
+    lines = text.splitlines(keepends=True)
+    section_at = next((index for index, line in enumerate(lines) if re.match(r"^\s*\[", line)), len(lines))
+    key_at = next((index for index in range(section_at) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[index])), None)
+    if key_at is not None:
+        lines[key_at] = statement + newline
+    else:
+        if section_at and not lines[section_at - 1].endswith(("\n", "\r")):
+            lines[section_at - 1] += newline
+        lines.insert(section_at, statement + newline)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(lines), encoding="utf-8")
+    emit("ok", "config.toml_set", path=str(path), key=key, value=value)
+    return True
+
+
+def read_json_object(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        emit("warn", "config.json_invalid", path=str(path))
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def update_json_config(path: Path, mutate: Callable[[dict], None]) -> bool:
+    original = read_json_object(path)
+    updated = copy.deepcopy(original)
+    mutate(updated)
+    if updated == original:
+        emit("skip", "config.json_present", path=str(path))
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    emit("ok", "config.json_updated", path=str(path))
+    return True
+
+
+@dataclass(frozen=True)
+class ConfigChange:
+    path: Path
+    changed: bool
+    verified: bool
+
+
+class ConfigFile:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def ensure_toml_string(self, key: str, value: str) -> ConfigChange:
+        if read_toml_string(self.path, key) == value:
+            emit("skip", "config.toml_present", path=str(self.path), key=key, value=value)
+            return ConfigChange(self.path, False, True)
+        changed = set_toml_string(self.path, key, value)
+        verified = read_toml_string(self.path, key) == value
+        self._report(changed, verified)
+        return ConfigChange(self.path, changed, verified)
+
+    def ensure_json(self, mutate: Callable[[dict], None], *, matches: Callable[[dict], bool]) -> ConfigChange:
+        if matches(read_json_object(self.path)):
+            emit("skip", "config.json_present", path=str(self.path))
+            return ConfigChange(self.path, False, True)
+        changed = update_json_config(self.path, mutate)
+        verified = matches(read_json_object(self.path))
+        self._report(changed, verified)
+        return ConfigChange(self.path, changed, verified)
+
+    def _report(self, changed: bool, verified: bool) -> None:
+        if not verified:
+            raise KitError("config.verify_failed", path=str(self.path))
+        emit("ok", "config.verified", path=str(self.path), changed=changed)
+
+
+# <<< SCAFFOLD config.files <<<
+
+# >>> SCAFFOLD config.js_packages >>>
+import os
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+
+class JsPackages:
+    """npm/bun global package lookup, removal, and conflict decisions."""
+
+    MANAGERS = ("npm", "bun")
+
+    @staticmethod
+    def npm_root() -> Path | None:
+        npm = Process.locate("npm")
+        if npm is None:
+            return None
+        result = Process.run([npm, "root", "-g"], check=False, capture=True, timeout=30)
+        roots = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
+        return Path(roots[-1]) if roots else None
+
+    @staticmethod
+    def bun_root() -> Path | None:
+        if Process.locate("bun") is None:
+            return None
+        return Path(os.environ.get("BUN_INSTALL") or Path.home() / ".bun") / "install" / "global" / "node_modules"
+
+    @staticmethod
+    def roots() -> dict[str, Path]:
+        candidates = {"npm": JsPackages.npm_root(), "bun": JsPackages.bun_root()}
+        return {manager: root for manager, root in candidates.items() if root is not None}
+
+    @staticmethod
+    def package(name: str) -> Path | None:
+        candidates = (root.joinpath(*name.split("/")) for root in JsPackages.roots().values())
+        return next((package for package in candidates if package.is_dir()), None)
+
+    @staticmethod
+    def packages(names: Sequence[str]) -> list[str]:
+        roots = list(JsPackages.roots().values())
+        return [name for name in names if any(root.joinpath(*name.split("/")).is_dir() for root in roots)]
+
+    @staticmethod
+    def uninstall(names: Sequence[str]) -> bool:
+        targets = list(dict.fromkeys(names))
+        if not targets:
+            return True
+        roots = JsPackages.roots()
+        results = [JsPackages._uninstall_one(manager, name) for name in targets for manager in ([manager for manager, root in roots.items() if root.joinpath(*name.split("/")).is_dir()] or ["npm"])]
+        return all(results)
+
+    @staticmethod
+    def _uninstall_one(manager: str, name: str) -> bool:
+        exe = Process.locate(manager)
+        if exe is None:
+            emit("warn", "js.manager_missing", manager=manager, package=name)
+            return False
+        command = [exe, "uninstall", "-g", name] if manager == "npm" else [exe, "remove", "-g", name]
+        result = Process.run(command, check=False, capture=True, timeout=300)
+        if result.returncode != 0:
+            detail = ((result.stderr or "") + (result.stdout or "")).strip().replace("\n", " ")[:300]
+            emit("warn", "js.uninstall_failed", manager=manager, package=name, returncode=result.returncode, detail=detail)
+            return False
+        emit("ok", "js.uninstalled", manager=manager, package=name)
+        return True
+
+    @staticmethod
+    def resolve_conflict(packages: Sequence[str], *, replace_npm: bool, reject: Callable[[str], None], confirm: Callable[[list[str]], bool] | None = None, label: str = "") -> None:
+        installed = JsPackages.packages(packages)
+        if not installed:
+            return
+        emit("warn", "js.global_conflict", packages=installed, label=label)
+        if replace_npm:
+            JsPackages.uninstall(installed)
+            return
+        if confirm is not None and confirm(installed):
+            JsPackages.uninstall(installed)
+            return
+        reject("js.global_conflict_rejected")
+
+
+# <<< SCAFFOLD config.js_packages <<<
+
+# >>> SCAFFOLD config.git_windows >>>
+import shutil
+import tempfile
+from pathlib import Path
+
+GIT_FOR_WINDOWS_REPO = "git-for-windows/git"
+GIT_FOR_WINDOWS_FALLBACK_VERSION = "2.56.1.windows.2"
+GIT_FOR_WINDOWS_FALLBACK_CHECKED_AT = "2026-12-10"
+GIT_FOR_WINDOWS_TAG_TEMPLATE = "v{version}"
+GIT_FOR_WINDOWS_RELEASED_AT = "2026-11-30"
+GIT_FOR_WINDOWS_ASSET_ARCH = "64-bit" if PLATFORM.is_amd64 else "arm64"
+GIT_FOR_WINDOWS_BASE, _, GIT_FOR_WINDOWS_REVISION = GIT_FOR_WINDOWS_FALLBACK_VERSION.partition(".windows.")
+GIT_FOR_WINDOWS_ASSET_VERSION = GIT_FOR_WINDOWS_BASE if GIT_FOR_WINDOWS_REVISION in ("", "1") else f"{GIT_FOR_WINDOWS_BASE}.{GIT_FOR_WINDOWS_REVISION}"
+GIT_FOR_WINDOWS_ASSET_SUFFIX = f"-{GIT_FOR_WINDOWS_ASSET_ARCH}.7z.exe"
+
+
+class GitForWindows:
+    """Prefer standard Git; install PortableGit only when missing."""
+
+    REPO = GIT_FOR_WINDOWS_REPO
+    DIRECTORY = Path.home() / ".local" / "PortableGit"
+    STANDARD_ROOT = Path(r"C:\Program Files\Git")
+    FALLBACK_TAG = GIT_FOR_WINDOWS_TAG_TEMPLATE.format(version=GIT_FOR_WINDOWS_FALLBACK_VERSION)
+    FALLBACK_CHECKED_AT = GIT_FOR_WINDOWS_FALLBACK_CHECKED_AT
+    FALLBACK_ASSET = f"PortableGit-{GIT_FOR_WINDOWS_ASSET_VERSION}{GIT_FOR_WINDOWS_ASSET_SUFFIX}"
+    SOFTWARE = Software("git", InstallForm.TREE, DIRECTORY, entries=("cmd/git.exe",))
+    RELEASE = GitHubAsset(
+        repo=REPO,
+        moniker="git-for-windows",
+        match=lambda name: name.startswith("PortableGit-") and name.endswith(GIT_FOR_WINDOWS_ASSET_SUFFIX),
+        fallback=Fallback(GIT_FOR_WINDOWS_FALLBACK_VERSION, FALLBACK_CHECKED_AT, released_at=GIT_FOR_WINDOWS_RELEASED_AT),
+        fallback_name=FALLBACK_ASSET,
+        tag=GIT_FOR_WINDOWS_TAG_TEMPLATE,
+    )
+
+    @staticmethod
+    def root_of(path: Path) -> Path | None:
+        return next((parent for parent in path.parents if (parent / "cmd" / "git.exe").exists() or (parent / "git-bash.exe").exists()), None)
+
+    @staticmethod
+    def bash_in(root: Path) -> Path | None:
+        return next((root / rel for rel in ("bin/bash.exe", "usr/bin/bash.exe") if (root / rel).exists()), None)
+
+    @classmethod
+    def ensure(cls, bash_env: str | None = None) -> Path | None:
+        if not IS_WINDOWS:
+            git = Process.locate("git")
+            if git:
+                emit("skip", "git.system_ok", path=git)
+                return Path(git)
+            emit("warn", "git.missing", platform=PLATFORM.os.value)
+            return None
+        system_git = Process.locate("git")
+        if system_git:
+            return cls._use_system_git(Path(system_git), bash_env)
+        return cls._ensure_portable(bash_env)
+
+    @classmethod
+    def _use_system_git(cls, git: Path, bash_env: str | None) -> Path | None:
+        root = cls.root_of(git)
+        bash = cls.bash_in(root) if root else None
+        if bash is None:
+            emit("warn", "git.bash_missing", path=str(git))
+            return None
+        if root == cls.STANDARD_ROOT:
+            emit("skip", "git.standard_path", path=str(git))
+        elif bash_env:
+            set_user_env(bash_env, str(bash))
+        else:
+            emit("ok", "git.system_ok", path=str(git), bash=str(bash))
+        return bash
+
+    @classmethod
+    def _ensure_portable(cls, bash_env: str | None) -> Path:
+        version, asset, urls = cls.RELEASE.resolve()
+        decision = cls.SOFTWARE.assess(version, foreign=ForeignPolicy.OWN_ONLY)
+        if decision.usable:
+            emit("skip", "git.portable_ready", version=version, path=str(cls.DIRECTORY))
+        else:
+            emit("info", "git.portable_install", action=decision.action.value, version=version)
+            cls._install(version, asset, urls)
+        shell = cls.DIRECTORY / "bin" / "bash.exe"
+        if bash_env:
+            set_user_env(bash_env, str(shell))
+        return shell
+
+    @classmethod
+    def _install(cls, version: str, asset: str, urls: list[str]) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sfx = Path(tmp) / asset
+            Downloader.fetch(urls, sfx)
+            if cls.DIRECTORY.exists():
+                shutil.rmtree(cls.DIRECTORY)
+            cls.DIRECTORY.mkdir(parents=True, exist_ok=True)
+            if not cls._extract_7z(sfx, cls.DIRECTORY):
+                cls._extract_with_installer(sfx, cls.DIRECTORY)
+        add_user_path(cls.DIRECTORY / "cmd")
+        cls.SOFTWARE.mark(version)
+        if not cls.SOFTWARE.verify():
+            raise KitError("git.verify_failed", entry=str(cls.SOFTWARE.entry))
+        emit("ok", "git.portable_installed", version=version, path=str(cls.DIRECTORY))
+
+    @staticmethod
+    def _extract_7z(archive: Path, dest: Path) -> bool:
+        try:
+            SevenZip.extract(archive, dest)
+            return True
+        except KitError as exc:
+            emit("warn", "git.sevenzip_failed", code=exc.code, detail=exc.details)
+            return False
+
+    @staticmethod
+    def _extract_with_installer(sfx: Path, dest: Path) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local_sfx = Path(tmp) / sfx.name
+            shutil.copy2(sfx, local_sfx)
+            Process.run([str(local_sfx), "-y", "-gm2"])
+            produced = Path(tmp) / "PortableGit"
+            if not produced.exists():
+                raise KitError("git.sfx_no_output")
+            shutil.copytree(produced, dest, dirs_exist_ok=True)
+
+
+# <<< SCAFFOLD config.git_windows <<<

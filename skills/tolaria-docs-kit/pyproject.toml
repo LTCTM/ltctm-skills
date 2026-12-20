@@ -1,0 +1,24 @@
+[project]
+name = "tolaria-docs-kit"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6.0"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts", "assets/templates/scripts"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+target-version = "py312"
+extend-exclude = ["assets/templates", "*.md"]
+force-exclude = true
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true

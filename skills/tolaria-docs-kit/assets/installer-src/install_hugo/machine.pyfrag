@@ -1,0 +1,392 @@
+"""Project-specific machine blocks for the install_hugo.py scaffold."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD business.install_hugo.constants >>>
+# >>> LTCTM-UPDATABLE >>>
+# script version
+__version__ = "26.12.14.1"
+
+# HUGO
+HUGO_REPO = "gohugoio/hugo"
+HUGO_VERSION = "0.172.4"
+HUGO_VERSION_CHECKED_AT = "2026-12-19"
+HUGO_TAG_TEMPLATE = "v{version}"
+HUGO_MIN_VERSION = "0.146.0"
+HUGO_RELEASED_AT = "2026-12-18"
+
+# HEXTRA
+HEXTRA_REPO = "imfing/hextra"
+HEXTRA_VERSION = "0.13.0"
+HEXTRA_VERSION_CHECKED_AT = "2026-12-19"
+HEXTRA_TAG_TEMPLATE = "v{version}"
+HEXTRA_RELEASED_AT = "2026-09-29"
+
+# D2
+D2_REPO = "d2lang/d2"
+D2_FALLBACK_VERSION = "0.11.0"
+D2_FALLBACK_CHECKED_AT = "2026-12-19"
+D2_TAG_TEMPLATE = "v{version}"
+D2_RELEASED_AT = "2026-12-09"
+# <<< LTCTM-UPDATABLE <<<
+
+D2_BINARY = "d2.exe" if IS_WINDOWS else "d2"
+D2_ASSET_SUFFIX = f"-{'windows' if IS_WINDOWS else 'linux'}-{'arm64' if PLATFORM.is_arm64 else 'amd64'}.tar.gz"
+D2_RELEASE = GitHubAsset(
+    repo=D2_REPO,
+    moniker="d2",
+    match=lambda name: name.startswith("d2-v") and name.endswith(D2_ASSET_SUFFIX),
+    fallback=Fallback(D2_FALLBACK_VERSION, D2_FALLBACK_CHECKED_AT, released_at=D2_RELEASED_AT),
+    fallback_name=f"d2-v{{version}}{D2_ASSET_SUFFIX}",
+    tag=D2_TAG_TEMPLATE,
+)
+
+
+class WindowsRoute:
+    TAG = "windows-amd64"
+    EXT = ".zip"
+
+    @staticmethod
+    def place(archive: Path, target: Path) -> None:
+        target.write_bytes(extract_member(archive, "hugo.exe"))
+
+
+class LinuxRoute:
+    TAG = f"linux-{PLATFORM.arch}"
+    EXT = ".tar.gz"
+
+    @staticmethod
+    def place(archive: Path, target: Path) -> None:
+        target.write_bytes(extract_member(archive, "hugo"))
+        target.chmod(target.stat().st_mode | 0o755)
+
+
+ROUTE = WindowsRoute if IS_WINDOWS else LinuxRoute
+HUGO_RELEASE = GitHubAsset(
+    moniker="hugo",
+    repo=HUGO_REPO,
+    match=lambda name: name.startswith("hugo_extended_") and name.endswith(f"_{ROUTE.TAG}{ROUTE.EXT}"),
+    fallback=Fallback(HUGO_VERSION, HUGO_VERSION_CHECKED_AT, released_at=HUGO_RELEASED_AT),
+    fallback_name=f"hugo_extended_{HUGO_VERSION}_{ROUTE.TAG}{ROUTE.EXT}",
+    tag=HUGO_TAG_TEMPLATE,
+)
+# <<< SCAFFOLD business.install_hugo.constants <<<
+
+# >>> SCAFFOLD business.install_hugo.logic >>>
+import shutil
+import tempfile
+from pathlib import Path, PurePosixPath
+
+
+def hugo_software(site: Path) -> Software:
+    return Software("hugo", InstallForm.SINGLE_FILE, site / "bin" / ("hugo.exe" if IS_WINDOWS else "hugo"), probe=("version",))
+
+
+def hextra_software(site: Path) -> Software:
+    return Software("hextra", InstallForm.TREE, site / "themes" / "hextra", entries=("theme.toml",), probe=())
+
+
+def hugo_release(version: str) -> list[str]:
+    asset = f"hugo_extended_{version}_{ROUTE.TAG}{ROUTE.EXT}"
+    return GitHub.gh(GitHub.asset_url(HUGO_REPO, f"v{version}", asset))
+
+
+def latest_hugo() -> tuple[str, list[str]]:
+    version, _, urls = HUGO_RELEASE.resolve()
+    return version, urls
+
+
+def latest_hextra() -> str | None:
+    def load() -> str | None:
+        release = GitHub.latest_release(HEXTRA_REPO, moniker="hextra", fresh=True)
+        return GitHub.release_version(release).removeprefix("v") or None
+
+    return VersionCache.remember(VersionKey("github", "hextra", query="version", channel="stable"), load, fallback=Fallback(HEXTRA_VERSION, HEXTRA_VERSION_CHECKED_AT, released_at=HEXTRA_RELEASED_AT))
+
+
+def local_hugo_state(sw: Software, version: str) -> Decision:
+    return sw.assess(version, policy=VersionPolicy.EXACT, foreign=ForeignPolicy.OWN_ONLY)
+
+
+def hugo_decision(hugo: Software, target: str, *, pinned: bool, own: bool) -> Decision:
+    return hugo.assess(target, policy=VersionPolicy.EXACT, foreign=ForeignPolicy.REUSE_IF_SATISFIES, foreign_min=HUGO_MIN_VERSION, pinned=pinned, own=own)
+
+
+def _emit_decision(component: str, decision: Decision, *, code: str = "component.check", extra: dict | None = None) -> None:
+    emit(
+        "info",
+        code,
+        component=component,
+        reason=decision.reason,
+        action=decision.action.value,
+        installed=decision.installed_version,
+        target=decision.target_version,
+        path=decision.path,
+        is_own=decision.is_own,
+        foreign_path=decision.foreign_path,
+        **(extra or {}),
+    )
+
+
+def install_hugo(sw: Software, version: str, urls: list[str], force: bool) -> None:
+    decision = local_hugo_state(sw, version)
+    if decision.action is InstallAction.SKIP and not force:
+        emit(
+            "skip",
+            "component.available",
+            component="hugo",
+            reason=decision.reason,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            path=str(sw.home),
+            action=decision.action.value,
+        )
+        return
+    if decision.action is not InstallAction.INSTALL:
+        emit(
+            "info",
+            "component.act",
+            component="hugo",
+            reason=decision.reason,
+            action=decision.action.value,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            path=str(sw.home),
+            is_own=decision.is_own,
+        )
+    emit("info", "install.start", component="hugo", version=version, path=str(sw.home))
+    with tempfile.TemporaryDirectory(prefix="install-hugo-") as temp:
+        archive = Path(temp) / PurePosixPath(urls[0].split("?")[0]).name
+        Downloader.fetch(urls, archive)
+        sw.home.parent.mkdir(parents=True, exist_ok=True)
+        ROUTE.place(archive, sw.home)
+    emit("ok", "component.installed", component="hugo", version=version, path=str(sw.home))
+
+
+def _extract_hextra(archive: Path, dest: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.unpack_archive(str(archive), str(dest))
+
+
+def install_hextra(sw: Software, version: str, force: bool) -> None:
+    decision = sw.assess(version, policy=VersionPolicy.EXACT, foreign=ForeignPolicy.REUSE_IF_SATISFIES)
+    if decision.action is InstallAction.SKIP and not force:
+        emit(
+            "skip",
+            "component.available",
+            component="hextra",
+            reason=decision.reason,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            path=str(sw.home),
+            action=decision.action.value,
+        )
+        return
+    if decision.action is not InstallAction.INSTALL:
+        emit(
+            "info",
+            "component.act",
+            component="hextra",
+            reason=decision.reason,
+            action=decision.action.value,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            path=str(sw.home),
+            is_own=decision.is_own,
+        )
+    emit("info", "install.start", component="hextra", version=version, path=str(sw.home))
+    url = f"https://github.com/{HEXTRA_REPO}/archive/refs/tags/{HEXTRA_TAG_TEMPLATE.format(version=version)}.zip"
+    with tempfile.TemporaryDirectory(prefix="hextra-install-") as temp:
+        temp_path = Path(temp)
+        archive = temp_path / f"hextra-{version}.zip"
+        Downloader.fetch(GitHub.gh(url), archive)
+        _extract_hextra(archive, temp_path)
+        roots = [path for path in temp_path.iterdir() if path.is_dir()]
+        if len(roots) != 1 or not (roots[0] / "theme.toml").exists():
+            raise KitError("hextra.archive_layout", entries=[path.name for path in temp_path.iterdir()])
+        if sw.home.exists():
+            shutil.rmtree(sw.home)
+        sw.home.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(roots[0], sw.home)
+    sw.mark(version)
+    emit("ok", "component.installed", component="hextra", version=version, path=str(sw.home))
+
+
+def verify(hextra: Software, binary: Path) -> None:
+    text = Process.version_text(binary, "version")
+    if not text:
+        raise KitError("verify.hugo_no_version", binary=str(binary))
+    if not VersionPolicy.AT_LEAST.allows(text, HUGO_MIN_VERSION):
+        raise KitError("verify.hugo_too_old", binary=str(binary), version=text, minimum=HUGO_MIN_VERSION)
+    if not hextra.present():
+        raise KitError("verify.hextra_incomplete", missing=[str(path) for path in hextra.missing()])
+    emit("ok", "verify.ok", component="hugo", detail=text)
+    emit("ok", "verify.ok", component="hextra", detail=f"{hextra.home} ({hextra.recorded_version() or '-'})")
+
+
+def d2_software(site: Path) -> Software:
+    return Software("d2", InstallForm.SINGLE_FILE, site / "bin" / D2_BINARY, probe=("--version",))
+
+
+def d2_release() -> str:
+    version, _asset, _urls = D2_RELEASE.resolve()
+    return version
+
+
+def d2_status(site: Path) -> str:
+    own = site / "bin" / D2_BINARY
+    if own.exists():
+        return Process.version_text(str(own), "--version")
+    found = Process.locate("d2")
+    return Process.version_text(found, "--version") if found else ""
+
+
+def d2_decision(site: Path) -> Decision:
+    software = d2_software(site)
+    version = d2_release()
+    own = software.assess(version, foreign=ForeignPolicy.OWN_ONLY)
+    if own.usable:
+        return own
+    kept = software.assess(version, foreign=ForeignPolicy.REUSE_IF_SATISFIES)
+    return kept if kept.usable else own
+
+
+def install_d2(software: Software, version: str, urls: list[str]) -> None:
+    target = software.entry
+    target.parent.mkdir(parents=True, exist_ok=True)
+    emit("info", "install.start", component="d2", version=version, path=str(target))
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "d2.tar.gz"
+        Downloader.fetch(urls, archive)
+        target.write_bytes(extract_member(archive, D2_BINARY))
+    if not IS_WINDOWS:
+        target.chmod(target.stat().st_mode | 0o755)
+    emit("ok", "component.installed", component="d2", version=version, path=str(target))
+
+
+def ensure_d2_ready(site: Path, force: bool) -> None:
+    software = d2_software(site)
+    decision = d2_decision(site)
+    if decision.usable and not force:
+        emit(
+            "skip",
+            "component.available_plain",
+            component="d2",
+            reason=decision.reason,
+            path=decision.path,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            action=decision.action.value,
+        )
+    else:
+        version, _asset, urls = D2_RELEASE.resolve()
+        if decision.action is not InstallAction.INSTALL:
+            emit(
+                "info",
+                "component.act",
+                component="d2",
+                reason=decision.reason,
+                action=decision.action.value,
+                installed=decision.installed_version,
+                target=decision.target_version,
+                path=str(software.entry),
+                is_own=decision.is_own,
+            )
+        install_d2(software, version, urls)
+    text = d2_status(site)
+    if not text:
+        raise KitError("verify.d2_not_running", binary=str(software.entry))
+    emit("ok", "verify.ok", component="d2", detail=text)
+
+
+def check(site: Path, *, hugo_version: str | None = None, hextra_version: str | None = None, own: bool = False) -> int:
+    hugo = hugo_software(site)
+    hextra = hextra_software(site)
+    target = hugo_version or latest_hugo()[0]
+    decision = hugo_decision(hugo, target, pinned=bool(hugo_version), own=own)
+    _emit_decision("hugo", decision)
+    ok = decision.usable
+    target_hextra = hextra_version or latest_hextra()
+    if target_hextra is None:
+        emit("warn", "hextra.version_missing")
+        return 1
+    decision = hextra.assess(target_hextra, policy=VersionPolicy.EXACT, foreign=ForeignPolicy.REUSE_IF_SATISFIES)
+    _emit_decision("hextra", decision)
+    d2 = d2_decision(site)
+    _emit_decision("d2", d2)
+    return 0 if ok and decision.usable and d2.usable else 1
+
+
+def dry_run(site: Path, *, hugo_version: str | None = None, hextra_version: str | None = None, own: bool = False, force: bool = False) -> bool:
+    hugo = hugo_software(site)
+    hextra = hextra_software(site)
+    if hugo_version:
+        target, urls = hugo_version, hugo_release(hugo_version)
+    else:
+        target, urls = latest_hugo()
+    decision = hugo_decision(hugo, target, pinned=bool(hugo_version), own=own)
+    if decision.usable and not (force and decision.is_own):
+        _emit_decision("hugo", decision, code="plan.skip")
+    else:
+        emit("info", "plan.install", component="hugo", version=target, path=str(hugo.home))
+        emit("info", "plan.urls", urls=urls)
+    target_hextra = hextra_version or latest_hextra()
+    if target_hextra is None:
+        emit("warn", "hextra.version_missing")
+        return False
+    emit("info", "plan.component", component="hextra", version=target_hextra, path=str(hextra.home))
+    _emit_decision("d2", d2_decision(site), code="plan.component_reason")
+    return True
+
+
+def run_install(site: Path, *, hugo_version: str | None = None, hextra_version: str | None = None, own: bool = False, force: bool = False) -> None:
+    hugo = hugo_software(site)
+    hextra = hextra_software(site)
+    if hugo_version:
+        target, urls = hugo_version, hugo_release(hugo_version)
+    else:
+        target, urls = latest_hugo()
+        emit("info", "target.resolved", component="hugo", version=target)
+    decision = hugo_decision(hugo, target, pinned=bool(hugo_version), own=own)
+    if decision.usable and not (force and decision.is_own):
+        binary = Path(decision.path)
+        emit(
+            "ok",
+            "component.skip",
+            component="hugo",
+            reason=decision.reason,
+            installed=decision.installed_version,
+            target=decision.target_version,
+            path=str(binary),
+            action=decision.action.value,
+            is_own=decision.is_own,
+        )
+        if force:
+            emit("info", "hugo.force_system_note")
+    else:
+        if decision.action is not InstallAction.INSTALL:
+            emit(
+                "info",
+                "component.act",
+                component="hugo",
+                reason=decision.reason,
+                action=decision.action.value,
+                installed=decision.installed_version,
+                target=decision.target_version,
+                path=decision.path,
+                is_own=decision.is_own,
+            )
+        install_hugo(hugo, target, urls, force)
+        binary = hugo.home
+    if hextra_version is None:
+        hextra_version = latest_hextra()
+        if hextra_version is None:
+            raise KitError("hextra.version_unresolved")
+        emit("info", "target.resolved", component="hextra", version=hextra_version)
+    install_hextra(hextra, hextra_version, force)
+    ensure_d2_ready(site, force)
+    verify(hextra, binary)
+    emit("ok", "verify.done", site=str(site))
+
+
+# <<< SCAFFOLD business.install_hugo.logic <<<

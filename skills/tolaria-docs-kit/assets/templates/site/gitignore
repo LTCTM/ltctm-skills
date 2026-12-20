@@ -1,0 +1,7 @@
+/bin/
+/content/
+/public/
+/resources/
+/.hugo_build.lock
+/static/attachments/
+/themes/hextra/

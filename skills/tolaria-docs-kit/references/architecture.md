@@ -1,0 +1,126 @@
+# 架构与两种模式
+
+## 设计目标
+
+把「知识管理（Tolaria）」「静态站点生成（Hugo + Hextra）」与「程序代码」放在同一个 Git 仓库里，同时保持各自边界清晰：
+
+- 写作者只在 vault 里写 Markdown、wikilink 和 d2，不需要懂 Hugo 模板。
+- 转换器只认固定约定（`README.md` + `docs/<块>/index.md` + `attachments/` + `diagrams/`；`types/` 可选，仅用于标题徽标），不绑定具体业务目录。
+- 站点目录 `.web/` 完全可重建，生成物不进 Git。
+
+## 模式一：以文档为本体（`--mode docs`）
+
+```text
+<project>/
+├── attachments/            # 图片、附件、d2 生成的 SVG、供下载的产物
+├── diagrams/               # d2 源码（按内容块建子目录）
+├── docs/                   # 可发布内容块，每块必须有 index.md；type: Meta 的笔记不发布
+│   ├── getting-started/
+│   │   └── index.md
+│   └── meta/               # 可选：工程约定等内部 Meta 文档（type: Meta，不发布）
+├── types/                  # 可选：项目自定义类型（skill 不预置）；_icon / _color 用于标题徽标
+├── views/                  # 可选：项目自定义视图（skill 不预置）
+├── .init_hugo_env/
+│   └── install_hugo.py     # py-scaffold-kit 拼装的单文件脚本：安装 Hugo extended + Hextra + d2
+├── .scripts/               # uv 项目：wiki_build / wiki_builders / build_diagrams / deploy_hugo
+├── .web/                   # 默认渲染器 Hugo + Hextra 站点（其他渲染器可另设站点目录，如 .web-blume/）
+├── justfile                # 统一命令入口
+├── README.md               # 站点首页（Tolaria Guide）
+├── AGENTS.md               # 文档库协作规范
+├── TOLARIA.md              # Tolaria 通用约定
+├── deploy.config.example.toml
+├── .gitignore
+└── <project>.code-workspace
+```
+
+适合软件选型库、团队知识库、产品手册等「文档本身就是产品」的仓库。
+
+## 模式二：以代码为本体（`--mode code`）
+
+```text
+<project>/
+├── app/                    # 程序本体（如 Python uv 项目，独立 pyproject.toml）
+├── docs-vault/             # 整个文档是一个独立 Tolaria vault
+│   ├── attachments/
+│   ├── diagrams/
+│   ├── docs/
+│   │   └── meta/           # 可选：内部 Meta 文档（type: Meta，不发布）
+│   ├── types/              # 可选：项目自定义类型（skill 不预置）
+│   ├── views/              # 可选：项目自定义视图（skill 不预置）
+│   ├── README.md           # 文档库首页（wikilink 以 docs-vault/ 为根）
+│   ├── AGENTS.md           # 文档库写作与排序规范
+│   └── TOLARIA.md          # Tolaria 通用约定（不进入 Hugo 构建）
+├── .init_hugo_env/
+│   └── install_hugo.py
+├── .scripts/
+├── .web/
+├── justfile                # 统一 app-*、pre-docs、hugo-*、build、deploy
+├── README.md               # 项目级 README（介绍代码与仓库结构）
+├── AGENTS.md               # 项目级 AGENTS（代码/文档分工与产物联动）
+├── deploy.config.example.toml
+├── .gitignore
+└── <project>.code-workspace
+```
+
+### 为什么 `TOLARIA.md` 放在 `docs-vault/` 内
+
+- Hugo 转换器只发布 `README.md` 与 `docs/**/*.md`，所以 `docs-vault/TOLARIA.md` 和 `docs-vault/AGENTS.md` **都不会被发布**。
+- 在 Tolaria 应用里直接把 `docs-vault/` 打开为 vault 时，`TOLARIA.md` 与 `AGENTS.md` 都在 vault 索引内，可以用 `[[TOLARIA]]` 互链，内置 AI agent 也能直接读到。
+- 仓库根目录另有项目级 `AGENTS.md`，负责代码与文档的分工，避免项目工程规则污染文档库规范。
+
+### 代码与文档如何「一体化」
+
+一体化不是把代码塞进文档目录，而是统一命令入口 + 单向产物管道：
+
+1. **统一入口**：根 `justfile` 提供 `app-build`、`app-test`、`app-dist`、`pre-docs`、`hugo-*`、`build`、`deploy`。
+2. **单向产物钩子 `pre-docs`**：`hugo-convert` 依赖 `pre-docs`（默认调用 `app-dist`）。当需要发布 `app/` 的构建产物（如 `.pyz`、`.zip`、校验和或自动生成的 CLI 参考）时，在 `app-dist` 中把产物写入 `docs-vault/attachments/app/`。
+3. **文档只引用 vault 内附件**：笔记用 `[下载](attachments/app/<file>)` 引用；`wiki_build.py` 会把 `docs-vault/attachments/` 复制到 `.web/static/attachments/`。文档源不引用 `.web/` 或 `app/` 的临时目录。
+
+## 单 vault 两层文档模型：发布区与 Meta 元文档区
+
+同一个 Tolaria vault 里有两类文档，由类型与构建器边界分开，而不是再建第二套 docs 系统：
+
+| 区域 | 文件 | 类型 | 是否发布 | 写什么 |
+| --- | --- | --- | --- | --- |
+| 发布区 | `README.md`、`docs/**` 中 `type` 不是 `Meta` 的笔记 | 由项目自定义（skill 不预置分类） | 是 | 面向读者的内容；不写仓库内部命令、justfile 配方、脚本布局或内部文档路径 |
+| Meta 元文档区 | 根目录 `AGENTS.md`、`TOLARIA.md`、可选的 `build-and-dist.md`，以及 `docs/meta/*.md` 等 `type: Meta` 笔记 | `Meta`（本 skill 保留类型） | 否 | 构建/脚本/协作约定、命令速查、部署与模板说明 |
+
+规则：
+
+- **`Meta` 是保留类型**：`wiki_build.py` 跳过 `type: Meta` 的笔记——即使它放在 `docs/<内容块>/` 里也不会进入站点，`--strict` 也不把它当作必须链接的子页。其余 `type` 由项目自行定义。
+- **不要套娃**：工程约定文档统一放 `docs/meta/`（或根目录），本身就是同一个 vault 的 Meta 笔记（`type: Meta` + `_width: wide`）；复用 Tolaria 的搜索与视图，不要在 `.scripts/` 等子目录再建 `types/`、`views/`、`index` 或独立构建。
+- **不预置分类与视图**：本 skill 不自带 `types/` 与 `views/` 定义，不同项目的分类方法差异很大；项目需要时自行在 `types/*.md` 写类型元数据（`_icon` / `_color` 会用于标题徽标）、在 `views/*.yml` 建视图，不存在时构建器自动忽略。
+- **物理位置服从职责**：仓库级规范放根目录；工程约定文档放 `docs/meta/`，由根目录的 `AGENTS.md` / `build-and-dist.md` 提供入口。
+- **放不下就换模式**：如果项目工程文档很多、混在内容 vault 里影响浏览，应改用 `code` 模式把 `docs-vault/` 独立出来，而不是在 `.scripts/` 里再搭一套文档体系。
+- **发布区不泄露内部细节**：`docs/` 里的工具页只写公开工具本身的用法与选型；本仓库的 justfile、目录结构、构建命令等放 Meta 文档（如 `build-and-dist.md`、`docs/meta/*.md`），不写进发布正文。
+
+## 渲染器扩展
+
+`wiki_builders.py` 把「渲染器无关核心」（vault 解析、wikilink 转换、附件复制、多策略侧边栏排序）与「渲染器层」分开：每个渲染器是一个 `Builder` 子类，通过 `@register_builder` 写入 `wiki_builders.BUILDERS`，`wiki_build.py --target <name>` 自动可选；默认注册的是 Hugo + Hextra。不同渲染器通过 `--site-dir` 使用独立站点目录（例如 Hugo 用 `.web/`，Blume 用 `.web-blume/`），互不干扰。
+
+新增渲染器的完整契约、Blume 的 `BlumeBuilder` 实现与接入步骤见 [references/renderers.md](renderers.md)。核心原则是：只在子类里处理渲染器差异（目录布局、入口页文件名、日期键、摘要/首屏引用块、侧边栏元数据格式），不改共享层。
+
+## 三个根目录的解耦
+
+| 概念 | 默认值 | 作用 | 覆盖参数 |
+| --- | --- | --- | --- |
+| `repo_root` | `.scripts/` 的上级目录 | 定位 `.web/`、`deploy.config.toml` | `--repo-root` |
+| `vault_root` | 若 `<repo_root>/docs-vault/` 存在则用它，否则用 `repo_root` | 读取 `README.md`、`docs/`、`attachments/`、`diagrams/`（`types/` 可选） | `--root` |
+| `site_dir` | `.web` | Hugo 站点目录（相对 `repo_root`） | `--site-dir` |
+
+因此同一套 `.scripts/` 无需修改即可同时服务两种模式；`justfile` 中也无需写平台相关的路径判断。
+
+## 项目内部目录
+
+项目内部目录用来放缓存、临时构建戳、本地脚手架源、取证缓存等可丢弃内容，默认 `.cache/`，也可以按项目约定改成任意目录（例如 `cache/`、`.state/`、`var/state/`；工具侧可通过 `PROJECT_INTERNAL_DIR` 或项目自身配置读取）。skill 模板的 `.gitignore` 默认忽略 `/.cache/`，改名时同步调整。内部目录不要放进发布区 `docs/`。
+
+## `.web/` 站点骨架说明
+
+`init_project.py` 会把以下骨架复制到 `.web/`：
+
+- `hugo.yaml`：中文 FlexSearch、`llms.txt` 与每页 Markdown 输出、亮暗主题、DeepSeek / 通义千问上下文菜单（`{markdown_url}` 由 `head-end.html` 在浏览器端补全为绝对 URL）。
+- `layouts/docs/single.html` 与 `list.html`：覆盖 Hextra 的 docs 布局，在 H1 前渲染 `custom/note-type-icon.html`。
+- `layouts/_partials/custom/note-type-icon.html`：读取转换器写入的 `params.noteIcon` / `params.noteColor`，仅当 `assets/icons/note-types/<icon>.svg` 存在时渲染图标；skill 不预置图标，项目按需放入自己的 SVG。
+- `assets/css/custom.css`：宽屏 94% 宽度、站内链接橘黄色、类型徽标配色。
+
+升级 Hextra 版本后，应对照新版主题 diff `layouts/docs/single.html` 与 `list.html`，确认 partial 名称和 CSS 类名没有变化。

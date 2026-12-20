@@ -1,0 +1,7 @@
+{{/* 首页使用主题默认 home 布局，不会渲染标题旁的上下文菜单；
+   在内容页由 docs 布局负责菜单，这里只给非 docs 页面补一个。 */}}
+{{- if ne .Type "docs" -}}
+  <div class="hx:flex hx:justify-end hx:mb-2">
+    {{ partial "components/page-context-menu" . }}
+  </div>
+{{- end -}}

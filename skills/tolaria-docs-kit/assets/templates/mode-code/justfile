@@ -1,0 +1,76 @@
+# 代码与文档的统一命令入口。
+# 用法：uv run --project .scripts just <配方>（rust-just 在 .scripts 的 dev 依赖里）。
+# 裸机首次自举可先运行 uv run --no-project python .init_hugo_env/install_hugo.py .web（或全局 just install-hugo），避免 uv 提前同步 .scripts 依赖。
+# Windows 使用 PowerShell 7（pwsh），Linux / macOS 用默认 sh；just 1.52+。
+
+set minimum-version := "1.52.0"
+set default-list
+
+[windows]
+set shell := ["pwsh", "-NoLogo", "-Command"]
+
+# 让项目内 .web/bin（install_hugo.py 装的 Hugo / d2）优先于系统 PATH；只影响 just 启动的子进程
+export PATH := justfile_directory() + (if os() == "windows" { "\\.web\\bin;" } else { "/.web/bin:" }) + env_var("PATH")
+
+# ===== 应用（app/）任务：按实际技术栈修改 =====
+
+# 构建应用产物（示例为 Python uv 项目；其他语言请替换为对应构建命令）
+app-build:
+    @echo "app-build: configure your app build command in justfile"
+
+# 运行应用测试（示例：cd app && uv run pytest）
+app-test:
+    @echo "app-test: configure your app test command in justfile"
+
+# 把应用产物导出到 docs-vault/attachments/app/，供文档提供下载或引用
+app-dist:
+    @echo "app-dist: build release artifacts into docs-vault/attachments/app/ when needed"
+
+# ===== 文档（docs-vault/ + .web/）任务 =====
+
+# 编译 docs-vault/diagrams/ 下比 SVG 新的 d2 流程图并做一致性校验
+diagrams:
+    uv run --project .scripts .scripts/build_diagrams.py
+
+# 只校验流程图与附件引用，不重新编译
+diagrams-check:
+    uv run --project .scripts .scripts/build_diagrams.py --check
+
+# 文档转换前的产物钩子：默认调用 app-dist，把代码产物放进 docs-vault/attachments/
+pre-docs: app-dist
+
+# 转换 Hugo 内容（自动以 docs-vault/ 为 vault 根，先编译流程图、执行产物钩子，再 --strict 校验；默认清除旧构建产物，追加 --no-clean 可保留）
+hugo-convert *ARGS: diagrams pre-docs
+    uv run --project .scripts .scripts/wiki_build.py --target hugo --strict {{ ARGS }}
+
+# 构建 Hugo 站点到 .web/public；默认先清除旧 content/public/resources/attachments，追加 --no-clean 可保留旧构建产物
+[working-directory('.web')]
+hugo-build *ARGS: (hugo-convert ARGS)
+    hugo --gc --minify
+
+# 先转换内容，再启动 Hugo 本地预览；默认清除旧构建产物，追加 --no-clean 可保留
+[working-directory('.web')]
+hugo-dev *ARGS: (hugo-convert ARGS)
+    hugo server --disableFastRender --navigateToChanged
+
+# 安装或更新项目内 Hugo、Hextra 与 d2（纯标准库单文件脚本，可追加 --own、--force 等）
+install-hugo *ARGS:
+    uv run --no-project python .init_hugo_env/install_hugo.py .web {{ ARGS }}
+
+# 构建 Hugo 站点并通过 SSH 部署到服务器（需要 deploy.config.toml）
+deploy: hugo-build
+    uv run --project .scripts .scripts/deploy_hugo.py --site-dir .web
+
+# ===== 联合任务与质量检查 =====
+
+# 代码与文档一起构建
+build: app-build hugo-build
+
+# 运行 .scripts 的 Python 测试
+[working-directory('.scripts')]
+test:
+    uv run pytest
+
+# 检查 .scripts 的 Python 格式化（不改文件）
+format-check:
+    uv run --project .scripts ruff format --check .scripts

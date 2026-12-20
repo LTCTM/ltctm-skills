@@ -1,0 +1,419 @@
+"""Machine-branch blocks: install forms, decisions, environment writes."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD install.model >>>
+import os
+import shutil
+from dataclasses import dataclass, field, replace
+from enum import Enum
+from pathlib import Path
+
+_MARKER_TEMPLATE = ".ltctm-{name}.version"
+_WINDOWS_SYSTEM_ENV = ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "ProgramData")
+_POSIX_SYSTEM_ROOTS = ("/usr", "/opt", "/snap", "/etc", "/var", "/bin", "/sbin", "/lib", "/lib64")
+
+
+class InstallForm(Enum):
+    SINGLE_FILE = "single-file"
+    FILE_SET = "file-set"
+    TREE = "tree"
+
+
+class InstallScope(Enum):
+    USER = "user"
+    SYSTEM = "system"
+
+
+class PackageForm(Enum):
+    SYSTEM_INSTALLER = "system-installer"
+    USER_INSTALLER = "user-installer"
+    PORTABLE = "portable"
+
+
+class VersionPolicy(Enum):
+    AT_LEAST = "at-least"
+    MAJOR = "major"
+    EXACT = "exact"
+
+    def allows(self, installed: str, required: str) -> bool:
+        current, wanted = parse_version(installed), parse_version(required)
+        if not current:
+            return False
+        if self is VersionPolicy.EXACT:
+            return current == wanted
+        if self is VersionPolicy.MAJOR:
+            return bool(wanted) and current[0] == wanted[0]
+        return current >= wanted
+
+
+class InstallAction(Enum):
+    INSTALL = "install"
+    UPGRADE = "upgrade"
+    REINSTALL = "reinstall"
+    SKIP = "skip"
+
+
+class ForeignPolicy(Enum):
+    OWN_ONLY = "own-only"
+    REUSE_IF_SATISFIES = "reuse-if-satisfies"
+    OFFICIAL_ONLY = "official-only"
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Assessment result: action, symbolic reason code, and observed versions/paths."""
+
+    action: InstallAction
+    reason: str
+    installed_version: str = ""
+    path: str = ""
+    is_own: bool = False
+    target_version: str = ""
+    foreign_path: str = ""
+
+    @property
+    def usable(self) -> bool:
+        return self.action is InstallAction.SKIP
+
+    @property
+    def requires_download(self) -> bool:
+        return self.action in (InstallAction.INSTALL, InstallAction.UPGRADE, InstallAction.REINSTALL)
+
+
+def _system_roots() -> tuple[Path, ...]:
+    if IS_WINDOWS:
+        values = [os.environ.get(name) for name in _WINDOWS_SYSTEM_ENV]
+        return tuple(dict.fromkeys(Path(value) for value in values if value))
+    return tuple(Path(root) for root in _POSIX_SYSTEM_ROOTS)
+
+
+def _is_system_path(path: Path) -> bool:
+    try:
+        target = Path(path).expanduser().resolve()
+    except OSError:
+        target = Path(path)
+    if not IS_WINDOWS and (target == Path("/usr/local") or Path("/usr/local") in target.parents):
+        return False
+    return any(target == root or root in target.parents for root in _system_roots())
+
+
+def _same_path(found: str, target: Path) -> bool:
+    try:
+        return Path(found).resolve() == Path(target).resolve()
+    except OSError:
+        return False
+
+
+@dataclass(frozen=True)
+class Software:
+    """Installation shape and version state for one software entry."""
+
+    name: str
+    form: InstallForm
+    home: Path
+    entries: tuple[str, ...] = field(default_factory=tuple)
+    probe: tuple[str, ...] = ("--version",)
+    system: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.form, InstallForm):
+            raise KitError("install.form_invalid", name=self.name, form=str(self.form))
+        if self.form is not InstallForm.SINGLE_FILE and not self.entries:
+            raise KitError("install.entries_missing", name=self.name, form=self.form.value)
+        if not self.system and _is_system_path(self.home):
+            raise KitError("install.system_path", name=self.name, home=str(self.home))
+
+    @property
+    def entry(self) -> Path:
+        if self.form is InstallForm.SINGLE_FILE:
+            return self.home
+        return self.home / self.entries[0]
+
+    def expected_files(self) -> list[Path]:
+        if self.form is InstallForm.SINGLE_FILE:
+            return [self.home]
+        return [self.home / name for name in self.entries]
+
+    def missing(self) -> list[Path]:
+        return [path for path in self.expected_files() if not path.exists()]
+
+    def present(self) -> bool:
+        return not self.missing()
+
+    def foreign_installs(self) -> list[str]:
+        hits = (shutil.which(self.name, path=directory) for directory in filter(None, os.environ.get("PATH", "").split(os.pathsep)))
+        return list(dict.fromkeys(hit for hit in hits if hit and not _same_path(hit, self.entry)))
+
+    def require_official_location(self) -> None:
+        foreign = self.foreign_installs()
+        if foreign:
+            raise KitError("install.foreign_location", name=self.name, paths=foreign, entry=str(self.entry))
+
+    @property
+    def marker(self) -> Path:
+        return self.home / _MARKER_TEMPLATE.format(name=self.name)
+
+    def recorded_version(self) -> str:
+        try:
+            return self.marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    def installed_version(self) -> str:
+        if self.probe:
+            return Process.version_text(self.entry, *self.probe) if self.entry.exists() else ""
+        return self.recorded_version()
+
+    def verify(self) -> bool:
+        return self.present() and bool(self.installed_version())
+
+    def mark(self, version: str) -> None:
+        if self.form is InstallForm.SINGLE_FILE:
+            return
+        try:
+            self.marker.parent.mkdir(parents=True, exist_ok=True)
+            self.marker.write_text(f"{version}\n", encoding="utf-8")
+        except OSError as exc:
+            emit("warn", "install.marker_write_failed", path=str(self.marker), detail=str(exc))
+
+    def assess(self, version: str, *, policy: VersionPolicy = VersionPolicy.AT_LEAST, foreign: ForeignPolicy, pinned: bool = False, foreign_min: str = "", own: bool = False) -> Decision:
+        if foreign is ForeignPolicy.OFFICIAL_ONLY:
+            self.require_official_location()
+            return self._decide(str(self.entry) if self.entry.exists() else None, version, policy)
+        if own or pinned or foreign is ForeignPolicy.OWN_ONLY:
+            return self._decide(str(self.entry) if self.entry.exists() else None, version, policy)
+        if foreign is not ForeignPolicy.REUSE_IF_SATISFIES:
+            raise KitError("install.foreign_policy_invalid", policy=str(foreign))
+
+        found = Process.locate(self.name, self.entry)
+        if found is None or _same_path(found, self.entry):
+            return self._decide(found, version, policy)
+
+        text = Process.version_text(found, *self.probe) if self.probe else ""
+        if self._accepts_foreign(text, version, policy, foreign_min):
+            return Decision(InstallAction.SKIP, "foreign-satisfies", text, found, False, version, found)
+
+        local = str(self.entry) if self.entry.exists() else None
+        decision = self._decide(local, version, policy)
+        return replace(decision, foreign_path=found)
+
+    @staticmethod
+    def _accepts_foreign(text: str, version: str, policy: VersionPolicy, foreign_min: str) -> bool:
+        if not text:
+            return False
+        if foreign_min and not VersionPolicy.AT_LEAST.allows(text, foreign_min):
+            return False
+        return bool(foreign_min) or policy.allows(text, version)
+
+    def _decide(self, own_path: str | None, version: str, policy: VersionPolicy) -> Decision:
+        if own_path is None:
+            return Decision(InstallAction.INSTALL, "not-installed", "", str(self.entry), True, version)
+        text = self.installed_version()
+        path, is_own = own_path, True
+        if not self.present():
+            return Decision(InstallAction.REINSTALL, "incomplete", text, path, is_own, version)
+        if policy.allows(text, version):
+            return Decision(InstallAction.SKIP, "up-to-date", text, path, is_own, version)
+        if policy is VersionPolicy.EXACT:
+            return Decision(InstallAction.UPGRADE, "exact-version", text, path, is_own, version)
+        if policy is VersionPolicy.MAJOR:
+            return Decision(InstallAction.UPGRADE, "major-version", text, path, is_own, version)
+        return Decision(InstallAction.UPGRADE, "upgrade", text, path, is_own, version)
+
+
+# <<< SCAFFOLD install.model <<<
+
+# >>> SCAFFOLD install.updater >>>
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class SelfUpdate:
+    """Paths written by SelfUpdater: the command wrapper and the copied payload."""
+
+    command: Path
+    payload: Path
+
+
+class SelfUpdater:
+    """Copy the running installer into a target directory and write a command wrapper."""
+
+    @staticmethod
+    def install(name: str, target_dir: Path, *, source: Path | None = None, source_names: tuple[str, ...] = (), extensions: tuple[str, ...] = (".pyz", ".py")) -> SelfUpdate | None:
+        source_path = Path(sys.argv[0]).resolve() if source is None else Path(source).resolve()
+        normalized = source_path.name.lower()
+        allowed_names = not source_names or any(normalized.startswith(prefix.lower()) for prefix in source_names)
+        allowed_suffixes = {suffix.lower() for suffix in extensions}
+        if not source_path.is_file() or normalized == "__main__.py" or not allowed_names or source_path.suffix.lower() not in allowed_suffixes:
+            emit("warn", "updater.source_skipped", source=str(source_path))
+            return None
+        target_dir.mkdir(parents=True, exist_ok=True)
+        suffix = source_path.suffix.lower() if source_path.suffix.lower() in {".pyz", ".py"} else ".pyz"
+        payload = target_dir / f"{name}{suffix}"
+        if source_path != payload.resolve():
+            shutil.copy2(source_path, payload)
+        command = target_dir / (f"{name}.cmd" if IS_WINDOWS else name)
+        if IS_WINDOWS:
+            command.write_text('@echo off\r\npython "%~dp0' + payload.name + '" %*\r\n', encoding="ascii")
+        else:
+            command.write_text('#!/bin/sh\nexec python3 "$(dirname "$0")/' + payload.name + '" "$@"\n', encoding="utf-8")
+            command.chmod(0o755)
+        return SelfUpdate(command=command, payload=payload)
+
+
+# <<< SCAFFOLD install.updater <<<
+
+# >>> SCAFFOLD install.env >>>
+import contextlib
+import os
+import re
+import subprocess
+from pathlib import Path
+
+if IS_WINDOWS:
+    import winreg
+
+MANAGED_RC = Path.home() / ".bashrc"
+MANAGED_BEGIN = "# >>> LTCTM >>>"
+MANAGED_END = "# <<< LTCTM <<<"
+LOCAL_BIN_EXPORT = 'export PATH="$HOME/.local/bin:$PATH"'
+
+
+def _user_value(key, name: str):
+    with contextlib.suppress(FileNotFoundError):
+        return winreg.QueryValueEx(key, name)[0]
+    return None
+
+
+def add_user_path(target: Path) -> None:
+    if not IS_WINDOWS:
+        raise KitError("env.windows_only", operation="add_user_path")
+    text = str(target)
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        current = str(_user_value(key, "Path") or "")
+        entries = [p for p in current.split(";") if p]
+        if any(p.rstrip("\\").lower() == text.lower() for p in entries):
+            emit("skip", "env.path_present", path=text)
+            return
+        winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ, f"{current.rstrip(';')};{text}" if current else text)
+    emit("ok", "env.path_added", path=text)
+
+
+def set_user_env(name: str, value: str) -> None:
+    if not IS_WINDOWS:
+        raise KitError("env.windows_only", operation="set_user_env")
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        if _user_value(key, name) == value:
+            emit("skip", "env.value_present", name=name)
+            return
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+    emit("ok", "env.value_set", name=name, value=value)
+
+
+def read_user_env(name: str) -> str | None:
+    if not IS_WINDOWS:
+        return None
+    with contextlib.suppress(FileNotFoundError), winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as key:
+        return _user_value(key, name)
+    return None
+
+
+def delete_user_env(name: str) -> bool:
+    if not IS_WINDOWS:
+        return False
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key, contextlib.suppress(FileNotFoundError):
+        winreg.DeleteValue(key, name)
+        return True
+    return False
+
+
+def ensure_local_bin_path(rc_file: Path = MANAGED_RC) -> None:
+    line = LOCAL_BIN_EXPORT
+    text = rc_file.read_text(encoding="utf-8") if rc_file.exists() else ""
+    if line in text:
+        emit("skip", "shell.local_bin_present", file=str(rc_file))
+        return
+    if MANAGED_BEGIN in text and MANAGED_END in text:
+        head, _, tail = text.partition(MANAGED_END)
+        if not head.endswith("\n"):
+            head += "\n"
+        new_text = head + line + "\n" + MANAGED_END + tail
+    else:
+        sep = "" if (not text or text.endswith("\n")) else "\n"
+        new_text = f"{text}{sep}\n{MANAGED_BEGIN}\n{line}\n{MANAGED_END}\n"
+    rc_file.write_text(new_text, encoding="utf-8")
+    emit("ok", "shell.local_bin_written", file=str(rc_file), line=line)
+
+
+def write_managed_block(tool: str, body: str, rc_file: Path = MANAGED_RC, *, replace: bool = False) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", tool):
+        raise KitError("shell.moniker_invalid", tool=tool)
+    begin, end = f"# >>> LTCTM {tool} >>>", f"# <<< LTCTM {tool} <<<"
+    block = f"{begin}\n{body}\n{end}\n"
+    text = rc_file.read_text(encoding="utf-8") if rc_file.exists() else ""
+    if begin in text:
+        if not replace:
+            emit("skip", "shell.block_present", file=str(rc_file), tool=tool)
+            return
+        head, _, rest = text.partition(begin)
+        _, _, tail = rest.partition(end)
+        rc_file.write_text(head + block.rstrip("\n") + tail, encoding="utf-8")
+        emit("ok", "shell.block_updated", file=str(rc_file), tool=tool)
+        return
+    if MANAGED_BEGIN in text and MANAGED_END in text:
+        head, _, tail = text.partition(MANAGED_END)
+        new_text = head + block + MANAGED_END + tail
+    else:
+        sep = "" if (not text or text.endswith("\n")) else "\n"
+        new_text = f"{text}{sep}\n{MANAGED_BEGIN}\n{block}{MANAGED_END}\n"
+    rc_file.write_text(new_text, encoding="utf-8")
+    emit("ok", "shell.block_written", file=str(rc_file), tool=tool)
+
+
+def ensure_path_block(tool: str, bin_dir: Path, rc_file: Path = MANAGED_RC, *, replace: bool = False) -> None:
+    try:
+        shared = bin_dir.resolve() == LOCAL_BIN.resolve()
+    except OSError:
+        shared = False
+    if shared:
+        ensure_local_bin_path(rc_file)
+        return
+    write_managed_block(tool, f"export PATH={bin_dir}:$PATH", rc_file, replace=replace)
+
+
+_VSWHERE = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+
+
+def has_msvc() -> bool:
+    if not _VSWHERE.exists():
+        emit("warn", "msvc.vswhere_missing")
+        return False
+    output = Process.run([str(_VSWHERE), "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], check=False, capture=True).stdout.strip()
+    if output:
+        emit("ok", "msvc.found", path=output.splitlines()[0])
+        return True
+    emit("warn", "msvc.not_found")
+    return False
+
+
+def install_msi(path: Path, *, name: str) -> None:
+    if not IS_WINDOWS:
+        raise KitError("env.windows_only", operation="install_msi")
+    if not path.exists():
+        raise KitError("install.msi_missing", path=str(path))
+    emit("info", "install.msi_start", name=name, path=str(path))
+    try:
+        result = Process.run(["msiexec", "/i", str(path), "/qn", "/norestart"], check=False, capture=True, timeout=600)
+    except KitError as exc:
+        raise ManualStep("install.msi_launch_failed", name=name, path=str(path), detail=str(exc)) from exc
+    if result.returncode not in (0, 3010, 1641):
+        detail = ((result.stderr or "") + (result.stdout or "")).strip().replace("\n", " ")[:300]
+        raise ManualStep("install.msi_failed", name=name, path=str(path), returncode=result.returncode, detail=detail)
+    emit("ok", "install.msi_done", name=name, returncode=result.returncode)
+
+
+# <<< SCAFFOLD install.env <<<

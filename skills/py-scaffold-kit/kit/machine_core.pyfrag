@@ -1,0 +1,492 @@
+"""Machine-branch blocks: errors, events, results, platform, paths, versions, processes.
+
+Every block is delimited by ``# >>> SCAFFOLD <id> >>>`` / ``# <<< SCAFFOLD <id> <<<``.
+Machine blocks handle computation only: they emit symbolic event codes, raise
+symbolic error codes, and return JSON-friendly values or integers, with no
+human-language output.
+"""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD core.errors >>>
+import json
+
+
+class KitError(Exception):
+    """Expected failure carrying a symbolic code and machine-readable details."""
+
+    def __init__(self, code: str, **details: object) -> None:
+        self.code = code
+        self.details = dict(details)
+        payload = json.dumps(self.details, ensure_ascii=True, sort_keys=True, default=str) if self.details else "{}"
+        super().__init__(f"{code} {payload}")
+
+
+class ManualStep(Exception):
+    """Flow needs a human action; this is not an error."""
+
+    def __init__(self, code: str, **details: object) -> None:
+        self.code = code
+        self.details = dict(details)
+        payload = json.dumps(self.details, ensure_ascii=True, sort_keys=True, default=str) if self.details else "{}"
+        super().__init__(f"{code} {payload}")
+
+
+# <<< SCAFFOLD core.errors <<<
+
+# >>> SCAFFOLD core.result >>>
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+class Status(Enum):
+    """Machine-readable outcome status."""
+
+    OK = "ok"
+    SKIP = "skip"
+    FAIL = "fail"
+    MANUAL = "manual"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """Result returned by a machine-branch entry point."""
+
+    status: Status
+    code: str
+    data: dict = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return self.status in (Status.OK, Status.SKIP)
+
+    def as_dict(self) -> dict:
+        return {"status": self.status.value, "code": self.code, "data": self.data}
+
+
+# <<< SCAFFOLD core.result <<<
+
+# >>> SCAFFOLD core.events >>>
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Event:
+    """One machine event: a symbolic code, a level, and JSON-friendly fields."""
+
+    code: str
+    level: str = "info"
+    data: dict = field(default_factory=dict)
+
+
+class Reporter(Protocol):
+    def emit(self, event: Event) -> None: ...
+
+
+class Progress(Protocol):
+    def tick(self) -> None: ...
+
+    def clear(self) -> None: ...
+
+
+class NullReporter:
+    def emit(self, event: Event) -> None:
+        return None
+
+
+class CollectingReporter:
+    """Agent-friendly reporter: collects events instead of printing them."""
+
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+
+    def emit(self, event: Event) -> None:
+        self.events.append(event)
+
+    def codes(self) -> list[str]:
+        return [event.code for event in self.events]
+
+    def as_list(self) -> list[dict]:
+        return [{"code": event.code, "level": event.level, "data": event.data} for event in self.events]
+
+
+class NullProgress:
+    def tick(self) -> None:
+        return None
+
+    def clear(self) -> None:
+        return None
+
+
+ProgressFactory = Callable[..., Progress]
+
+_ACTIVE_REPORTER: Reporter = NullReporter()
+_ACTIVE_PROGRESS_FACTORY: ProgressFactory = lambda code, data: NullProgress()
+
+
+def set_runtime(reporter: Reporter | None = None, progress_factory: ProgressFactory | None = None) -> None:
+    """Install the active reporter/progress factory; absent values fall back to no-ops."""
+    global _ACTIVE_REPORTER, _ACTIVE_PROGRESS_FACTORY
+    _ACTIVE_REPORTER = reporter if reporter is not None else NullReporter()
+    _ACTIVE_PROGRESS_FACTORY = progress_factory if progress_factory is not None else (lambda code, data: NullProgress())
+
+
+def get_reporter() -> Reporter:
+    return _ACTIVE_REPORTER
+
+
+def emit(level: str, event: str, /, **data: object) -> None:
+    """Send one symbolic event to the active reporter.
+
+    The event code is positional-only so that callers may pass ``code=...`` as
+    event data (for example the symbolic code of a caught KitError).
+    """
+    _ACTIVE_REPORTER.emit(Event(code=event, level=level, data=dict(data)))
+
+
+def make_progress(code: str, **data: object) -> Progress:
+    """Create a progress handle for a long operation through the active factory."""
+    return _ACTIVE_PROGRESS_FACTORY(code, dict(data))
+
+
+# <<< SCAFFOLD core.events <<<
+
+# >>> SCAFFOLD core.platform >>>
+import os
+import platform as platform_mod
+import sys
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Os(StrEnum):
+    WINDOWS = "windows"
+    LINUX = "linux"
+    MACOS = "macos"
+
+
+class Arch(StrEnum):
+    AMD64 = "amd64"
+    ARM64 = "arm64"
+
+
+_ARCH_MAP = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
+
+
+@dataclass(frozen=True)
+class Platform:
+    """Operating system x machine architecture detected at process start."""
+
+    os: Os
+    arch: Arch
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "os", Os(self.os))
+        object.__setattr__(self, "arch", Arch(self.arch))
+
+    @property
+    def is_windows(self) -> bool:
+        return self.os == Os.WINDOWS
+
+    @property
+    def is_linux(self) -> bool:
+        return self.os == Os.LINUX
+
+    @property
+    def is_macos(self) -> bool:
+        return self.os == Os.MACOS
+
+    @property
+    def is_amd64(self) -> bool:
+        return self.arch == Arch.AMD64
+
+    @property
+    def is_arm64(self) -> bool:
+        return self.arch == Arch.ARM64
+
+
+def detect_os() -> Os:
+    if os.name == "nt":
+        return Os.WINDOWS
+    return Os.MACOS if sys.platform == "darwin" else Os.LINUX
+
+
+def detect_arch() -> Arch:
+    if "arm" in os.environ.get("PROCESSOR_IDENTIFIER", "").lower():
+        return Arch.ARM64
+    machine = platform_mod.machine().lower()
+    arch = _ARCH_MAP.get(machine)
+    if arch is None:
+        raise KitError("platform.unsupported_arch", machine=machine, supported=["amd64", "arm64"])
+    return Arch(arch)
+
+
+def detect_platform() -> Platform:
+    return Platform(detect_os(), detect_arch())
+
+
+PLATFORM = detect_platform()
+IS_WINDOWS = PLATFORM.is_windows
+IS_MACOS = PLATFORM.is_macos
+# <<< SCAFFOLD core.platform <<<
+
+# >>> SCAFFOLD core.paths >>>
+import os
+from pathlib import Path
+
+LOCAL_BIN = Path.home() / ".local" / "bin"
+APP_DATA = Path(os.environ["APPDATA"]) if IS_WINDOWS else Path.home() / ".local" / "share"
+LTCTM_HOME = APP_DATA / "LTCTM-softwares"
+STAGING_DIR = LTCTM_HOME / "temp"
+VERSION_CACHE_FILE = LTCTM_HOME / "version-cache.sqlite"
+API_TIMEOUT = 30
+VERSION_TTL = 3 * 24 * 60 * 60
+VERSION_TTL_FAST = 2 * 60 * 60
+WAIT_POLL = 0.12
+# <<< SCAFFOLD core.paths <<<
+
+# >>> SCAFFOLD core.version >>>
+import re
+
+
+def parse_version(text: str) -> tuple[int, ...]:
+    """Extract the first dotted numeric version from arbitrary text."""
+    matches = re.findall(r"\d+(?:\.\d+)+", text or "") or re.findall(r"\d+", text or "")
+    return tuple(int(part) for part in matches[0].split(".")) if matches else ()
+
+
+_VERSION_INPUT_RE = re.compile(r"^\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$")
+
+
+def normalize_version(text: str, *, prefixes: tuple[str, ...] = ("v",), channels: tuple[str, ...] = (), tool: str = "") -> str:
+    """Normalize a requested version; raise KitError with a symbolic code when invalid."""
+    value = text.strip()
+    if not value:
+        raise KitError("version.empty", tool=tool or "version")
+    if value in channels:
+        return value
+    stripped = next((rest for prefix in prefixes if prefix and value.startswith(prefix) and (rest := value[len(prefix) :]) and _VERSION_INPUT_RE.match(rest)), None)
+    if stripped is not None:
+        return stripped
+    if _VERSION_INPUT_RE.match(value):
+        return value
+    raise KitError("version.invalid", tool=tool or "version", received=text, channels=list(channels))
+
+
+# <<< SCAFFOLD core.version <<<
+
+# >>> SCAFFOLD core.process >>>
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+def run_long_command(argv: list, *, label: str, timeout: int | None = None, env: dict | None = None, **label_data: object) -> None:
+    """Run a long command with folded output, symbolic events, and optional progress."""
+    text_argv = [str(arg) for arg in argv]
+    emit("command", "command.start", label=label, argv=text_argv, **label_data)
+    progress = make_progress(label, **label_data)
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+        try:
+            process = subprocess.Popen(text_argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
+        except OSError as exc:
+            raise KitError("process.spawn_failed", label=label, argv=text_argv, error=type(exc).__name__, detail=str(exc), **label_data) from exc
+        deadline = time.monotonic() + timeout if timeout else None
+        try:
+            _wait_for_process(process, deadline, timeout, label, label_data, progress, text_argv)
+        except KeyboardInterrupt:
+            process.kill()
+            process.wait()
+            progress.clear()
+            raise
+        if process.returncode != 0:
+            log.seek(0)
+            tail = " / ".join((log.read() or "").strip().splitlines()[-3:]) or "-"
+            raise KitError("process.failed", label=label, argv=text_argv, returncode=process.returncode, tail=tail, **label_data)
+    emit("ok", "command.done", label=label, **label_data)
+
+
+def _wait_for_process(process, deadline: float | None, timeout: int | None, label: str, label_data: dict, progress, text_argv: list[str]) -> None:
+    """Poll one process and raise the timeout error after killing it."""
+    while process.poll() is None:
+        if deadline is not None and time.monotonic() >= deadline:
+            process.kill()
+            process.wait()
+            progress.clear()
+            raise KitError("process.timeout", label=label, argv=text_argv, seconds=timeout, **label_data)
+        progress.tick()
+        time.sleep(WAIT_POLL)
+    progress.clear()
+    process.wait()
+
+
+class Process:
+    """Subprocess execution and executable lookup with symbolic events."""
+
+    @staticmethod
+    def run(argv: list, *, check: bool = True, capture: bool = False, timeout: int | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+        text_argv = [str(arg) for arg in argv]
+        emit("command", "process.run", argv=text_argv)
+        try:
+            if capture:
+                return Process._captured(text_argv, timeout=timeout, check=check, env=env)
+            return subprocess.run(text_argv, check=check, timeout=timeout, env=env)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or "").strip() if capture else ""
+            raise KitError("process.failed", argv=text_argv, returncode=exc.returncode, tail=detail or "-") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KitError("process.timeout", argv=text_argv, seconds=timeout) from exc
+        except OSError as exc:
+            raise KitError("process.spawn_failed", argv=text_argv, error=type(exc).__name__, detail=str(exc)) from exc
+
+    @staticmethod
+    def version_text(exe: str | Path, *args: str) -> str:
+        try:
+            output = Process._captured([str(exe), *args], timeout=15).stdout
+            return output.strip().splitlines()[0] if output.strip() else ""
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+
+    @staticmethod
+    def run_lenient(argv: list, *, timeout: int, label: str | None = None) -> bool:
+        try:
+            run_long_command(argv, label=label or Path(str(argv[0])).name, timeout=timeout)
+            return True
+        except KitError as exc:
+            emit("warn", "process.optional_failed", code=exc.code, detail=exc.details)
+            return False
+
+    @staticmethod
+    def locate(name: str, fallback: Path | None = None) -> str | None:
+        found = shutil.which(name)
+        if found:
+            return found
+        if fallback and fallback.exists():
+            return str(fallback)
+        return None
+
+    @staticmethod
+    def _captured(argv: list, *, timeout: int | None = None, check: bool = True, env: dict | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([str(arg) for arg in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=check, env=env)
+
+
+# <<< SCAFFOLD core.process <<<
+
+# >>> SCAFFOLD core.retry >>>
+from collections.abc import Callable
+
+
+def first_success(attempts: list[tuple[str, Callable[[], None]]]) -> str:
+    """Try (label, action) pairs in order; return the first label that succeeds."""
+    failures: list[str] = []
+    for label, action in attempts:
+        try:
+            action()
+            return label
+        except KitError as exc:
+            emit("warn", "retry.failed", label=label, code=exc.code, detail=exc.details)
+            failures.append(f"{label}: {exc}")
+    raise KitError("retry.all_failed", attempts=[label for label, _ in attempts], failures=failures)
+
+
+# <<< SCAFFOLD core.retry <<<
+
+# >>> SCAFFOLD core.deferred >>>
+from dataclasses import dataclass
+from typing import IO, ClassVar
+
+
+@dataclass
+class _DeferredJob:
+    name: str
+    argv: list[str]
+    timeout: int
+    process: subprocess.Popen
+    log: IO[bytes]
+
+
+class Deferred:
+    """Background task queue: start returns immediately; drain waits once at the end."""
+
+    _jobs: ClassVar[list[_DeferredJob]] = []
+
+    @staticmethod
+    def start(name: str, argv: list[str], *, timeout: int) -> None:
+        log = tempfile.TemporaryFile(mode="w+b")
+        try:
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        except OSError as exc:
+            log.close()
+            emit("warn", "deferred.start_failed", name=name, error=type(exc).__name__, detail=str(exc))
+            return
+        Deferred._jobs.append(_DeferredJob(name, argv, timeout, process, log))
+        emit("info", "deferred.started", name=name, argv=list(argv), timeout=timeout)
+
+    @staticmethod
+    def drain() -> list[str]:
+        if not Deferred._jobs:
+            emit("skip", "deferred.none")
+            return []
+        emit("info", "deferred.waiting", count=len(Deferred._jobs), names=[job.name for job in Deferred._jobs])
+        failed = [job.name for job in Deferred._jobs if not Deferred._finish(job)]
+        Deferred._jobs.clear()
+        if failed:
+            emit("warn", "deferred.failed_list", names=failed)
+        return failed
+
+    @staticmethod
+    def abandon() -> None:
+        for job in list(Deferred._jobs):
+            job.process.kill()
+            job.process.wait()
+            job.log.close()
+        Deferred._jobs.clear()
+
+    @staticmethod
+    def _finish(job: _DeferredJob) -> bool:
+        output, timed_out = Deferred._wait(job)
+        try:
+            if timed_out:
+                emit("warn", "deferred.timeout", name=job.name, timeout=job.timeout)
+                return False
+            if job.process.returncode == 0:
+                emit("ok", "deferred.done", name=job.name)
+                return True
+            emit("warn", "deferred.failed", name=job.name, returncode=job.process.returncode, tail=Deferred._tail(output))
+            return False
+        finally:
+            job.log.close()
+
+    @staticmethod
+    def _wait(job: _DeferredJob) -> tuple[str | None, bool]:
+        deadline = time.monotonic() + job.timeout
+        progress = make_progress("deferred.wait", name=job.name, timeout=job.timeout)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                job.process.kill()
+                job.process.wait()
+                progress.clear()
+                return Deferred._read(job), True
+            try:
+                job.process.wait(timeout=min(WAIT_POLL, remaining))
+                progress.clear()
+                return Deferred._read(job), False
+            except subprocess.TimeoutExpired:
+                progress.tick()
+
+    @staticmethod
+    def _read(job: _DeferredJob) -> str:
+        job.log.seek(0)
+        return job.log.read().decode("utf-8", errors="replace")
+
+    @staticmethod
+    def _tail(text: str | None, lines: int = 3) -> str:
+        return " / ".join((text or "").strip().splitlines()[-lines:]) or "-"
+
+
+# <<< SCAFFOLD core.deferred <<<

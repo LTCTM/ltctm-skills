@@ -1,0 +1,170 @@
+"""Human-branch blocks: message catalog and terminal interaction prompts."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD ui.data >>>
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+
+def load_text(filename: str) -> str:
+    """Read a UTF-8 text file from the pyz archive or beside the running script."""
+    archive = Path(sys.argv[0]).resolve()
+    try:
+        if archive.is_file() and zipfile.is_zipfile(archive):
+            with zipfile.ZipFile(archive) as bundle:
+                return bundle.read(filename).decode("utf-8")
+    except (OSError, KeyError, ValueError):
+        pass
+    local = Path(__file__).with_name(filename)
+    try:
+        return local.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+
+
+def load_data(filename: str) -> dict:
+    """Read a JSON object from embedded recipe data, the pyz archive, or beside the running script."""
+    embedded = globals().get("_EMBEDDED_DATA")
+    if isinstance(embedded, dict) and isinstance(embedded.get(filename), dict):
+        return embedded[filename]
+    try:
+        data = json.loads(load_text(filename))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# <<< SCAFFOLD ui.data <<<
+
+# >>> SCAFFOLD ui.catalog >>>
+import json
+from collections.abc import Mapping
+
+
+class _SafeDict(dict):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+CATALOG: dict[str, str] = {
+    "command.start": "[run] {label}",
+    "command.done": "[done] {label}",
+    "label:download.batch": "download {count} file(s) ({tool}, {connections} connection(s))",
+    "label:download.aria2": "download with {tool}",
+    "process.run": "[run] {argv_text}",
+    "entry.retry_hint": "fix the environment and rerun this script; it is idempotent",
+    "entry.cancelled": "cancelled",
+    "label:deferred.wait": "waiting for {name} (up to {timeout}s)",
+    "deferred.started": "{name} started in background: {argv_text} (timeout {timeout}s)",
+    "deferred.start_failed": "{name} background task failed to start ({error}: {detail})",
+    "deferred.none": "no background tasks to wait for",
+    "deferred.waiting": "waiting for {count} background task(s): {names}",
+    "deferred.timeout": "{name} timed out ({timeout}s) and was terminated",
+    "deferred.done": "{name} completed",
+    "deferred.failed": "{name} failed (exit {returncode}): {tail}",
+    "deferred.failed_list": "background tasks failed: {names}",
+    "retry.failed": "{label} failed: {code} {detail}; trying next source",
+    "retry.all_failed": "all attempts failed: {attempts}",
+}
+
+ERRORS: dict[str, str] = {
+    "version.empty": "{tool} cannot be empty; example: 1.2.3 or v1.2.3",
+    "version.invalid": "{tool} accepts a version or a registered channel; received {received}",
+    "cli.bare_not_allowed": "multi-target scripts require name=version; received {received}",
+    "cli.tool_version_empty": "--tool-version requires version or name=version; received {received}",
+    "cli.unknown_tool": "unknown tool name {name}; allowed: {allowed}",
+    "download.all_failed": "all download URLs failed: {error}",
+    "process.failed": "command failed (exit {returncode}): {argv}",
+    "process.timeout": "command timed out ({seconds}s): {argv}",
+    "process.spawn_failed": "command cannot start ({error}): {argv}",
+    "aria2.unavailable": "downloader unavailable and automatic installation failed",
+}
+
+LEVEL_PREFIX: dict[str, str] = {"task": "[task]", "info": "[*]", "ok": "[done]", "skip": "[skip]", "warn": "[!]", "step": "[step]", "command": "[run]"}
+
+
+def configure_catalog(catalog: Mapping[str, str] | None = None, errors: Mapping[str, str] | None = None, level_prefix: Mapping[str, str] | None = None) -> None:
+    """Merge project-specific human text into the active catalog."""
+    if catalog:
+        CATALOG.update(catalog)
+    if errors:
+        ERRORS.update(errors)
+    if level_prefix:
+        LEVEL_PREFIX.update(level_prefix)
+
+
+def _compact(value: object) -> str:
+    if isinstance(value, (list, tuple, dict)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return str(value)
+
+
+def _format(template: str, data: Mapping[str, object]) -> str:
+    prepared = _SafeDict({key: _compact(value) for key, value in data.items()})
+    mapped = {key: CATALOG.get(f"{key}:{raw}", raw) for key in ("component", "reason", "action", "mode", "stage") if key in data for raw in (str(data[key]),)}
+    prepared.update(mapped)
+    if "argv" in data and isinstance(data["argv"], (list, tuple)):
+        prepared["argv_text"] = " ".join(str(part) for part in data["argv"])
+    if "urls" in data and isinstance(data["urls"], (list, tuple)):
+        prepared["urls_text"] = ", ".join(str(part) for part in data["urls"])
+    return template.format_map(prepared)
+
+
+def render_code(code: str, data: Mapping[str, object] | None = None) -> str:
+    details = data or {}
+    template = CATALOG.get(code)
+    if template is None:
+        suffix = " ".join(f"{key}={_compact(value)}" for key, value in details.items() if key != "argv")
+        return f"{code} {suffix}".strip()
+    return _format(template, details)
+
+
+def render_event(event) -> str:
+    data = dict(event.data)
+    if event.code in {"command.start", "command.done", "command.failed", "command.timeout"} and "label" in data:
+        label = str(data["label"])
+        template = CATALOG.get(f"label:{label}") or CATALOG.get(label) or label
+        return _format(template, data)
+    template = CATALOG.get(event.code)
+    if template is None:
+        suffix = " ".join(f"{key}={_compact(value)}" for key, value in data.items() if key != "argv")
+        return f"{event.code} {suffix}".strip()
+    return _format(template, data)
+
+
+def render_failure(code: str, details: Mapping[str, object]) -> str:
+    template = ERRORS.get(code) or CATALOG.get(code)
+    if template is None:
+        payload = json.dumps(dict(details), ensure_ascii=False, sort_keys=True, default=str)
+        return f"{code} {payload}"
+    return _format(template, details)
+
+
+# <<< SCAFFOLD ui.catalog <<<
+
+
+# >>> SCAFFOLD ui.interaction >>>
+def confirm_yes(prompt: str) -> bool:
+    """Ask a yes/no question; EOF counts as no."""
+    try:
+        return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def choose(prompt: str, default: str | None = None) -> str:
+    """Ask for free-form input; empty input returns the default."""
+    suffix = f" [{default}]" if default is not None else ""
+    try:
+        answer = input(f"{prompt}{suffix}: ").strip()
+    except EOFError:
+        return default or ""
+    if not answer and default is not None:
+        return default
+    return answer
+
+
+# <<< SCAFFOLD ui.interaction <<<

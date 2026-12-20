@@ -1,0 +1,476 @@
+"""Machine-branch blocks: version cache, fallbacks, GitHub release resolution."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD release.cache >>>
+import contextlib
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+
+def _cache_token(value: str) -> str:
+    text = (value or "").strip().lower()
+    if not text:
+        return ""
+    token = re.sub(r"[^a-z0-9._-]+", "-", text)
+    return re.sub(r"-{2,}", "-", token).strip("-._") or "unknown"
+
+
+@dataclass(frozen=True)
+class VersionKey:
+    """Structured cache key columns plus the composed primary key."""
+
+    source: str
+    target: str
+    query: str = "latest"
+    channel: str = ""
+    platform: str = ""
+
+    def __post_init__(self) -> None:
+        for name in ("source", "target", "query", "channel", "platform"):
+            object.__setattr__(self, name, _cache_token(getattr(self, name)))
+
+    @property
+    def moniker(self) -> str:
+        return self.target
+
+    @property
+    def id(self) -> str:
+        parts = [self.source, self.query, self.target]
+        if self.channel:
+            parts.append(self.channel)
+        if self.platform:
+            parts.append(self.platform)
+        return ":".join(parts)
+
+
+@dataclass(frozen=True)
+class Fallback:
+    """Pinned fallback used when upstream cannot be queried."""
+
+    version: str
+    checked_at: str
+    result: object | None = None
+    note: str = ""
+    released_at: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.version:
+            raise KitError("version.fallback_empty")
+        try:
+            date.fromisoformat(self.checked_at)
+            if self.released_at:
+                date.fromisoformat(self.released_at)
+        except ValueError as exc:
+            raise KitError("version.fallback_date_invalid", checked_at=self.checked_at, released_at=self.released_at) from exc
+
+    def resolved(self):
+        return self.version if self.result is None else self.result
+
+
+def _schema_signature(connection: sqlite3.Connection) -> tuple:
+    def rows(sql: str) -> tuple:
+        return tuple((row[0], row[1]) for row in connection.execute(sql))
+
+    return (
+        rows("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
+        rows("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name"),
+        rows("SELECT name, sql FROM sqlite_master WHERE type = 'view' ORDER BY name"),
+    )
+
+
+class VersionCache:
+    """SQLite-backed version cache with TTL, stale reuse, fallback events, and busy handling."""
+
+    PATH = VERSION_CACHE_FILE
+    TTL = VERSION_TTL
+    _SCHEMA = """
+    CREATE TABLE IF NOT EXISTS versions ( key TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', query TEXT NOT NULL DEFAULT '', target TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '', value TEXT NOT NULL, fetched_at DATETIME NOT NULL, released_at TEXT NOT NULL DEFAULT '' );"""
+    _EVENT_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS version_events ( key TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', query TEXT NOT NULL DEFAULT '', target TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '', fetch_failed_at DATETIME, last_error TEXT NOT NULL DEFAULT '', fallback_version TEXT NOT NULL DEFAULT '', fallback_used_at DATETIME, fallback_released_at TEXT NOT NULL DEFAULT '' );"""
+    _INDEXES = (
+        "CREATE INDEX IF NOT EXISTS versions_source_target ON versions(source, target)",
+        "CREATE INDEX IF NOT EXISTS versions_fetched_at ON versions(fetched_at)",
+        "CREATE INDEX IF NOT EXISTS version_events_source_target ON version_events(source, target)",
+        "CREATE INDEX IF NOT EXISTS version_events_failed_at ON version_events(fetch_failed_at)",
+        "CREATE INDEX IF NOT EXISTS version_events_fallback_at ON version_events(fallback_used_at)",
+    )
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone(timedelta(hours=8), "UTC+08:00")).replace(tzinfo=None, microsecond=0)
+
+    @staticmethod
+    def _parse_time(value: object) -> datetime | None:
+        try:
+            moment = datetime.fromisoformat(str(value))
+        except (TypeError, ValueError):
+            return None
+        return moment.replace(microsecond=0) if moment.tzinfo is None else None
+
+    @staticmethod
+    def _expected_schema() -> tuple:
+        connection = sqlite3.connect(":memory:")
+        try:
+            connection.execute(VersionCache._SCHEMA)
+            connection.execute(VersionCache._EVENT_SCHEMA)
+            for statement in VersionCache._INDEXES:
+                connection.execute(statement)
+            return _schema_signature(connection)
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _create(connection: sqlite3.Connection) -> None:
+        connection.execute(VersionCache._SCHEMA)
+        connection.execute(VersionCache._EVENT_SCHEMA)
+        for statement in VersionCache._INDEXES:
+            connection.execute(statement)
+
+    @staticmethod
+    def _reset(path: Path) -> None:
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{path}{suffix}").unlink(missing_ok=True)
+
+    @staticmethod
+    def _connect() -> sqlite3.Connection:
+        VersionCache.PATH.parent.mkdir(parents=True, exist_ok=True)
+        if VersionCache.PATH.exists():
+            connection = sqlite3.connect(str(VersionCache.PATH), timeout=10)
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("PRAGMA journal_mode = WAL")
+            if _schema_signature(connection) != VersionCache._expected_schema():
+                connection.close()
+                emit("warn", "cache.rebuilt", path=str(VersionCache.PATH))
+                VersionCache._reset(VersionCache.PATH)
+                connection = sqlite3.connect(str(VersionCache.PATH), timeout=10)
+                connection.execute("PRAGMA busy_timeout = 10000")
+                connection.execute("PRAGMA journal_mode = WAL")
+            else:
+                return connection
+        else:
+            connection = sqlite3.connect(str(VersionCache.PATH), timeout=10)
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("PRAGMA journal_mode = WAL")
+        VersionCache._create(connection)
+        return connection
+
+    @staticmethod
+    def _released_at(value: object) -> str:
+        raw = None
+        if isinstance(value, dict):
+            raw = value.get("published_at") or value.get("released_at")
+        elif isinstance(value, (list, tuple)) and len(value) >= 4 and isinstance(value[3], str):
+            candidate = value[3][:10]
+            raw = candidate if re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate) else None
+        return str(raw)[:10] if raw else ""
+
+    @staticmethod
+    def _load(key: str) -> tuple[object, datetime, str] | None:
+        try:
+            with contextlib.closing(VersionCache._connect()) as connection:
+                row = connection.execute("SELECT value, fetched_at, released_at FROM versions WHERE key = ?", (key,)).fetchone()
+        except (sqlite3.Error, OSError) as exc:
+            emit("warn", "cache.read_failed", path=str(VersionCache.PATH), detail=str(exc))
+            return None
+        if row is None:
+            return None
+        fetched_at = VersionCache._parse_time(row[1])
+        if fetched_at is None:
+            return None
+        try:
+            return json.loads(row[0]), fetched_at, str(row[2] or "")
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _save(key_id: str, key: VersionKey, value: object) -> None:
+        released_at = VersionCache._released_at(value)
+        try:
+            with contextlib.closing(VersionCache._connect()) as connection, connection:
+                connection.execute(
+                    "INSERT INTO versions "
+                    "(key, source, query, target, channel, platform, value, fetched_at, released_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET "
+                    "source = excluded.source, query = excluded.query, target = excluded.target, "
+                    "channel = excluded.channel, platform = excluded.platform, "
+                    "value = excluded.value, fetched_at = excluded.fetched_at, released_at = excluded.released_at",
+                    (key_id, key.source, key.query, key.target, key.channel, key.platform, json.dumps(value, ensure_ascii=False), VersionCache._now().isoformat(), released_at),
+                )
+        except (sqlite3.Error, OSError, TypeError) as exc:
+            emit("warn", "cache.write_failed", path=str(VersionCache.PATH), detail=str(exc))
+
+    @staticmethod
+    def _record_failure(key_id: str, key: VersionKey, error: str, fallback: Fallback | None = None, now: str | None = None) -> None:
+        moment = now or VersionCache._now().isoformat()
+        try:
+            with contextlib.closing(VersionCache._connect()) as connection, connection:
+                if fallback is None:
+                    connection.execute(
+                        "INSERT INTO version_events "
+                        "(key, source, query, target, channel, platform, fetch_failed_at, last_error) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET "
+                        "source = excluded.source, query = excluded.query, target = excluded.target, "
+                        "channel = excluded.channel, platform = excluded.platform, "
+                        "fetch_failed_at = excluded.fetch_failed_at, last_error = excluded.last_error",
+                        (key_id, key.source, key.query, key.target, key.channel, key.platform, moment, error),
+                    )
+                else:
+                    connection.execute(
+                        "INSERT INTO version_events "
+                        "(key, source, query, target, channel, platform, fetch_failed_at, last_error, "
+                        "fallback_version, fallback_used_at, fallback_released_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET "
+                        "source = excluded.source, query = excluded.query, target = excluded.target, "
+                        "channel = excluded.channel, platform = excluded.platform, "
+                        "fetch_failed_at = excluded.fetch_failed_at, last_error = excluded.last_error, "
+                        "fallback_version = excluded.fallback_version, fallback_used_at = excluded.fallback_used_at, "
+                        "fallback_released_at = excluded.fallback_released_at",
+                        (key_id, key.source, key.query, key.target, key.channel, key.platform, moment, error, fallback.version, moment, fallback.released_at),
+                    )
+        except (sqlite3.Error, OSError) as exc:
+            emit("warn", "cache.event_write_failed", path=str(VersionCache.PATH), detail=str(exc))
+
+    @staticmethod
+    def remember(key: VersionKey | str, loader, *, ttl: float = VERSION_TTL, allow_stale: bool = True, fallback: Fallback | None = None):
+        if isinstance(key, VersionKey):
+            key_id, fields = key.id, key
+        else:
+            key_id, fields = str(key), VersionKey("raw", str(key), query="")
+
+        cached = VersionCache._load(key_id)
+        if cached is not None:
+            value, fetched_at, released_at = cached
+            age = max(0.0, (VersionCache._now() - fetched_at).total_seconds())
+            if age <= ttl:
+                return value
+        else:
+            age, released_at = 0.0, ""
+
+        try:
+            value = loader()
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"[:200]
+            if cached is not None and allow_stale:
+                VersionCache._record_failure(key_id, fields, error)
+                emit("warn", "version.stale", key=key_id, age_seconds=age, released_at=released_at, detail=error)
+                return cached[0]
+            if fallback is not None:
+                VersionCache._record_failure(key_id, fields, error, fallback=fallback)
+                emit("warn", "version.fallback", key=key_id, version=fallback.version, checked_at=fallback.checked_at, released_at=fallback.released_at, detail=error)
+                return fallback.resolved()
+            VersionCache._record_failure(key_id, fields, error)
+            raise
+
+        if value is None:
+            if cached is not None and allow_stale:
+                VersionCache._record_failure(key_id, fields, "no result")
+                emit("warn", "version.stale", key=key_id, age_seconds=age, released_at=released_at, detail="no result")
+                return cached[0]
+            if fallback is not None:
+                VersionCache._record_failure(key_id, fields, "no result", fallback=fallback)
+                emit("warn", "version.fallback", key=key_id, version=fallback.version, checked_at=fallback.checked_at, released_at=fallback.released_at, detail="no result")
+                return fallback.resolved()
+            VersionCache._record_failure(key_id, fields, "no result")
+            return None
+
+        VersionCache._save(key_id, fields, value)
+        return value
+
+
+# <<< SCAFFOLD release.cache <<<
+
+# >>> SCAFFOLD release.github >>>
+import os
+import re
+from dataclasses import dataclass, replace
+from enum import Enum
+
+GH_PROXY = "https://v4.gh-proxy.com/"
+
+
+class MirrorMode(Enum):
+    PREFIX = "prefix"
+    PATH = "path"
+
+
+@dataclass(frozen=True)
+class GitHubMirror:
+    name: str
+    root: str
+    mode: MirrorMode
+
+    def __post_init__(self) -> None:
+        if not self.root:
+            raise KitError("github.mirror_root_empty")
+        if not isinstance(self.mode, MirrorMode):
+            raise KitError("github.mirror_mode_invalid", mode=str(self.mode))
+
+    def rewrite(self, url: str) -> str:
+        root = self.root.rstrip("/")
+        if self.mode is MirrorMode.PREFIX:
+            return f"{root}/{url}"
+        if not url.startswith("https://github.com/"):
+            raise KitError("github.mirror_path_unsupported", url=url)
+        return f"{root}/{url.removeprefix('https://github.com/')}"
+
+
+class GitHub:
+    """GitHub release lookup and URL construction with mirror-first candidates."""
+
+    MIRROR = GH_PROXY
+    MIRRORS = (GitHubMirror("gh-proxy", GH_PROXY, MirrorMode.PREFIX),)
+    TTL = VERSION_TTL
+    _UNSTABLE_TAG = re.compile(r"(?:^|[-_.])(nightly|snapshot|canary|alpha|beta|rc|pre|preview|dev)(?:[-_.]?\d|$)", re.IGNORECASE)
+
+    @staticmethod
+    def gh(url: str) -> list[str]:
+        return [mirror.rewrite(url) for mirror in GitHub.MIRRORS] + [url]
+
+    @staticmethod
+    def asset_url(repo: str, tag: str, name: str) -> str:
+        return f"https://github.com/{repo}/releases/download/{tag}/{name}"
+
+    @staticmethod
+    def latest_asset_url(repo: str, name: str) -> str:
+        return f"https://github.com/{repo}/releases/latest/download/{name}"
+
+    @staticmethod
+    def is_unstable_tag(tag: str) -> bool:
+        return bool(GitHub._UNSTABLE_TAG.search(tag or ""))
+
+    @staticmethod
+    def _headers() -> dict:
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "scaffold-kit"}
+        token = os.environ.get("GITHUB_API_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return headers
+
+    @staticmethod
+    def _api(repo: str, suffix: str = "") -> list[str]:
+        url = f"https://api.github.com/repos/{repo}"
+        if suffix:
+            url = f"{url}/{suffix}"
+        if os.environ.get("GITHUB_API_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+            return [url]
+        prefix_mirrors = (m for m in GitHub.MIRRORS if m.mode is MirrorMode.PREFIX)
+        return [mirror.rewrite(url) for mirror in prefix_mirrors] + [url]
+
+    @staticmethod
+    def repo_info(repo: str, *, moniker: str | None = None, ttl: float | None = None) -> dict | None:
+        def load() -> dict | None:
+            data = http_get_json(GitHub._api(repo), headers=GitHub._headers())
+            return data if isinstance(data, dict) else None
+
+        if ttl is None:
+            return load()
+        return VersionCache.remember(VersionKey("github", moniker or repo, query="repo"), load, ttl=ttl)
+
+    @staticmethod
+    def _usable_release(release: object, include_prerelease: bool) -> bool:
+        if not isinstance(release, dict) or release.get("draft") or not release.get("tag_name"):
+            return False
+        if include_prerelease:
+            return True
+        return not release.get("prerelease") and not GitHub.is_unstable_tag(GitHub.release_version(release))
+
+    @staticmethod
+    def _release_list(repo: str, *, include_prerelease: bool) -> dict | None:
+        items = http_get_json(GitHub._api(repo, "releases?per_page=30"), headers=GitHub._headers())
+        if not isinstance(items, list):
+            return None
+        return next((release for release in items if GitHub._usable_release(release, include_prerelease)), None)
+
+    @staticmethod
+    def _fetch_latest(repo: str, include_prerelease: bool) -> dict | None:
+        if not include_prerelease:
+            data = http_get_json(GitHub._api(repo, "releases/latest"), headers=GitHub._headers())
+            if isinstance(data, dict) and data.get("tag_name") and not data.get("draft") and not data.get("prerelease") and not GitHub.is_unstable_tag(GitHub.release_version(data)):
+                return data
+        return GitHub._release_list(repo, include_prerelease=include_prerelease)
+
+    @staticmethod
+    def latest_release(repo: str, *, moniker: str | None = None, ttl: float = VERSION_TTL, include_prerelease: bool = False, fresh: bool = False) -> dict | None:
+        if fresh:
+            return GitHub._fetch_latest(repo, include_prerelease)
+        channel = "any" if include_prerelease else "stable"
+        result = VersionCache.remember(VersionKey("github", moniker or repo, query="latest", channel=channel), lambda: GitHub._fetch_latest(repo, include_prerelease), ttl=ttl)
+        return result if isinstance(result, dict) else None
+
+    @staticmethod
+    def release_version(release: dict | None) -> str:
+        return str((release or {}).get("tag_name") or "").lstrip("v")
+
+    @staticmethod
+    def release_tag(release: dict | None) -> str:
+        return str((release or {}).get("tag_name") or "")
+
+    @staticmethod
+    def release_date(release: dict | None) -> str:
+        return str((release or {}).get("published_at") or "")[:10]
+
+    @staticmethod
+    def pick_asset(release: dict | None, predicate) -> tuple[str, str] | None:
+        asset = next((asset for asset in (release or {}).get("assets") or [] if predicate(asset.get("name") or "")), None)
+        if asset is None:
+            return None
+        return asset.get("name") or "", asset.get("browser_download_url") or ""
+
+    @staticmethod
+    def latest_asset(repo: str, predicate, *, moniker: str | None = None, ttl: float = VERSION_TTL, fallback: Fallback | None = None) -> tuple[str, str, str] | None:
+        def load() -> tuple[str, str, str, str] | None:
+            release = GitHub._fetch_latest(repo, False)
+            hit = GitHub.pick_asset(release, predicate)
+            if release is None or hit is None:
+                return None
+            return GitHub.release_version(release), hit[0], hit[1], GitHub.release_date(release)
+
+        result = VersionCache.remember(VersionKey("github", moniker or repo, query="asset", channel="stable"), load, ttl=ttl, fallback=fallback)
+        if isinstance(result, (list, tuple)) and len(result) >= 3:
+            return str(result[0]), str(result[1]), str(result[2])
+        return None
+
+
+@dataclass(frozen=True)
+class GitHubAsset:
+    """Declarative single-release/single-asset specification with pinned fallback."""
+
+    repo: str
+    moniker: str
+    match: object
+    fallback: Fallback
+    fallback_name: str
+    tag: str = "v{version}"
+    ttl: float = VERSION_TTL
+
+    def __post_init__(self) -> None:
+        if not self.repo or "/" not in self.repo:
+            raise KitError("github.asset_repo_invalid", repo=self.repo)
+        if not self.moniker or _cache_token(self.moniker) != self.moniker:
+            raise KitError("github.asset_moniker_invalid", moniker=self.moniker)
+        if not self.match or not self.fallback_name or not self.tag:
+            raise KitError("github.asset_spec_invalid", repo=self.repo)
+
+    def resolve(self) -> tuple[str, str, list[str]]:
+        version = self.fallback.version
+        tag = self.tag.format(version=version)
+        name = self.fallback_name.format(version=version)
+        fallback = replace(self.fallback, result=(version, name, GitHub.asset_url(self.repo, tag, name)))
+        hit = GitHub.latest_asset(self.repo, self.match, moniker=self.moniker, ttl=self.ttl, fallback=fallback)
+        if hit is None:
+            raise KitError("release.no_asset", repo=self.repo)
+        version, name, url = hit
+        return version, name, GitHub.gh(url)
+
+
+# <<< SCAFFOLD release.github <<<

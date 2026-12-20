@@ -1,0 +1,29 @@
+[project]
+name = "py-scaffold-kit"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+target-version = "py312"
+# `.pyfrag` 是受管积木片段：只参与格式化，不作为独立 Python 模块做 lint 检查
+extend-include = ["*.pyfrag"]
+extend-exclude = ["*.md"]
+force-exclude = true
+
+[tool.ruff.lint]
+exclude = ["*.pyfrag"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true

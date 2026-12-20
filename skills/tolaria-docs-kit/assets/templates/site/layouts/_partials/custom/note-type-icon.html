@@ -1,0 +1,12 @@
+{{/* 标题行的笔记类型徽标：图标与颜色取自 types/*.md 的 _icon / _color，由转换器写成
+   params.noteIcon / params.noteColor；图标文件由项目自行放到 assets/icons/note-types/。 */}}
+{{- with .Params.noteIcon -}}
+  {{- with resources.Get (printf "icons/note-types/%s.svg" .) -}}
+    <span
+      class="note-type-icon"
+      style="--note-type-color: {{ $.Params.noteColor | default "currentColor" }}"
+      title="{{ $.Params.noteType }}"
+      aria-label="{{ $.Params.noteType }}"
+      role="img">{{ .Content | safeHTML }}</span>
+  {{- end -}}
+{{- end -}}

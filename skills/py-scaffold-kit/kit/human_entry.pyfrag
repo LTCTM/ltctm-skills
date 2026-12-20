@@ -1,0 +1,127 @@
+"""Human-branch blocks: output-end entrypoint and CLI helpers."""
+
+from __future__ import annotations
+
+# >>> SCAFFOLD ui.window >>>
+import sys
+
+
+def entrypoint(main) -> None:
+    """Human entrypoint: console display and exit-code mapping."""
+    console = ConsoleReporter()
+    set_runtime(console, console.progress)
+    try:
+        main()
+    except ManualStep as step:
+        print(f"[*] {render_failure(step.code, step.details)}", flush=True)
+        sys.exit(0)
+    except KitError as exc:
+        print(f"[-] {render_failure(exc.code, exc.details)}", file=sys.stderr)
+        print(f"[-] {render_code('entry.retry_hint')}", file=sys.stderr)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print(f"\n[-] {render_code('entry.cancelled')}", file=sys.stderr)
+        sys.exit(130)
+
+
+# <<< SCAFFOLD ui.window <<<
+
+# >>> SCAFFOLD ui.cli >>>
+import argparse
+import string
+import sys
+from pathlib import Path
+from typing import ClassVar
+
+
+class Cli:
+    """Shared CLI surface: program name, version flag, common switches, epilog."""
+
+    LABELS: ClassVar[dict[str, str]] = {
+        "version_help": "show installer version and exit",
+        "check_help": "read-only check; no downloads or writes",
+        "dry_run_help": "print the plan; no downloads or writes",
+        "own_help": "use the script-managed copy instead of another installation",
+        "yes_help": "skip interactive confirmation when the default is safe",
+        "force_help": "reinstall or upgrade the script-managed copy",
+        "defaults": "Defaults:",
+        "installed": "When installed:",
+        "uninstall": "Uninstall:",
+        "examples": "Examples:",
+        "exit_codes": "Exit codes: 0 success or already satisfied; 1 failure; 2 argument error or missing required non-interactive choice; 130 cancelled",
+        "form_help": "package form: system-installer / user-installer / portable",
+    }
+
+    @staticmethod
+    def program_name(fallback: str) -> str:
+        name = Path(sys.argv[0]).name
+        if name.endswith((".pyz", ".py")) and name != "__main__.py":
+            return name
+        if name.startswith("ltctm-install"):
+            return name
+        return fallback
+
+    @classmethod
+    def add_form_argument(cls, parser: argparse.ArgumentParser, choices: list[str]) -> None:
+        parser.add_argument("--form", choices=choices, default=None, help=cls.LABELS["form_help"])
+
+    @staticmethod
+    def format_text(template: str, context: dict | None = None) -> str:
+        """Format a project-owned text template; field names may contain simple expressions."""
+
+        class _Formatter(string.Formatter):
+            def get_field(self, field_name, args, kwargs):
+                return eval(field_name, globals(), context or {}), field_name
+
+        return _Formatter().vformat(template, (), {})
+
+    @classmethod
+    def parser(cls, prog: str, description: str, *, version: str, epilog: str = "") -> argparse.ArgumentParser:
+        parser = argparse.ArgumentParser(prog=prog, description=description, epilog=epilog, formatter_class=argparse.RawDescriptionHelpFormatter)
+        parser.add_argument("-V", "--version", action="version", version=f"{prog} {version}", help=cls.LABELS["version_help"])
+        return parser
+
+    @classmethod
+    def add_common(cls, parser: argparse.ArgumentParser, *, force: bool = False, yes: bool = False, own: bool = False) -> None:
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument("--check", action="store_true", help=cls.LABELS["check_help"])
+        group.add_argument("--dry-run", action="store_true", help=cls.LABELS["dry_run_help"])
+        if own:
+            parser.add_argument("--own", action="store_true", help=cls.LABELS["own_help"])
+        if yes:
+            parser.add_argument("-y", "--yes", action="store_true", help=cls.LABELS["yes_help"])
+        if force:
+            parser.add_argument("--force", action="store_true", help=cls.LABELS["force_help"])
+
+    @staticmethod
+    def _parse_tool_version(raw: str, primary: str, allowed: set[str] | None, prefixes: tuple[str, ...], channels: tuple[str, ...], allow_bare: bool) -> tuple[str, str]:
+        name, sep, version = raw.partition("=")
+        if not sep:
+            if not allow_bare:
+                raise KitError("cli.bare_not_allowed", received=raw)
+            name, version = primary, name
+        name, version = name.strip().lower(), version.strip()
+        if not name or not version:
+            raise KitError("cli.tool_version_empty", received=raw)
+        if allowed is not None and name not in allowed:
+            raise KitError("cli.unknown_tool", name=name, allowed=sorted(allowed))
+        return name, normalize_version(version, prefixes=prefixes, channels=channels, tool=name)
+
+    @staticmethod
+    def tool_versions(
+        values: list[str] | None, *, primary: str, allowed: set[str] | None = None, prefixes: tuple[str, ...] = ("v",), channels: tuple[str, ...] = (), allow_bare: bool = True
+    ) -> dict[str, str]:
+        return dict(Cli._parse_tool_version(raw, primary, allowed, prefixes, channels, allow_bare) for raw in values or [])
+
+    @classmethod
+    def epilog(cls, *, defaults: str, installed: str, uninstall: str, doc: str | None = None, examples: str | None = None) -> str:
+        parts = [cls.LABELS["defaults"], defaults, "", cls.LABELS["installed"], installed, "", cls.LABELS["uninstall"], uninstall]
+        if examples:
+            parts += ["", cls.LABELS["examples"], examples]
+        parts += ["", cls.LABELS["exit_codes"]]
+        if doc:
+            parts += ["", f"{cls.LABELS.get('doc', 'Doc')}: {doc}"]
+        return "\n".join(parts)
+
+
+# <<< SCAFFOLD ui.cli <<<

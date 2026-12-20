@@ -1,0 +1,83 @@
+{
+  "header": "#!/usr/bin/env python3\n\"\"\"install_hugo.py — generated scaffold: install Hugo extended and Hextra into a site directory.\"\"\"",
+  "manifest": "manifest.json",
+  "skill_sources": [
+    "kit/machine_core",
+    "kit/machine_net",
+    "kit/machine_release",
+    "kit/machine_install",
+    "kit/human_messages",
+    "kit/human_console",
+    "kit/human_entry"
+  ],
+  "sources": [
+    "machine",
+    "human"
+  ],
+  "embed_data": [
+    "install_hugo.json"
+  ],
+  "requires": {
+    "business.install_hugo.constants": [
+      "core.errors",
+      "core.platform",
+      "core.paths",
+      "release.cache",
+      "release.github",
+      "net.archive",
+      "install.model"
+    ],
+    "business.install_hugo.logic": [
+      "business.install_hugo.constants",
+      "core.events",
+      "core.process",
+      "net.download",
+      "install.model"
+    ],
+    "business.install_hugo.catalog.branch": "human",
+    "business.install_hugo.cli.branch": "human",
+    "business.install_hugo.catalog": [
+      "ui.catalog",
+      "ui.cli",
+      "ui.data"
+    ],
+    "business.install_hugo.cli": [
+      "ui.catalog",
+      "ui.console",
+      "ui.progress",
+      "ui.window",
+      "ui.cli",
+      "business.install_hugo.constants",
+      "business.install_hugo.logic"
+    ]
+  },
+  "blocks": [
+    "core.errors",
+    "core.result",
+    "core.events",
+    "core.platform",
+    "core.paths",
+    "core.version",
+    "core.process",
+    "net.http",
+    "net.verify",
+    "net.archive",
+    "release.cache",
+    "release.github",
+    "net.download",
+    "install.model",
+    "business.install_hugo.constants",
+    "business.install_hugo.logic",
+    "ui.data",
+    "ui.catalog",
+    "ui.progress",
+    "ui.console",
+    "ui.window",
+    "ui.cli",
+    "business.install_hugo.catalog",
+    "business.install_hugo.cli"
+  ],
+  "outputs": [
+    "install_hugo.py"
+  ]
+}

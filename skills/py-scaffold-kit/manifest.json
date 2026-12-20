@@ -1,0 +1,293 @@
+{
+  "format": 1,
+  "name": "py-scaffold-kit",
+  "rules": {
+    "block_markers": [
+      "# >>> SCAFFOLD <id> >>>",
+      "# <<< SCAFFOLD <id> <<<"
+    ],
+    "machine_branch": "Computation only: no CJK characters and no print() calls; emit symbolic events and return JSON-friendly values or integer exit codes.",
+    "human_branch": "Output boundary only: render symbolic codes and JSON details as human-readable text, console display, CLI help, and interactive prompts."
+  },
+  "blocks": {
+    "core.errors": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [],
+      "summary": "KitError and ManualStep with symbolic code and JSON details."
+    },
+    "core.result": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [],
+      "summary": "Status and Outcome dataclasses for machine return values."
+    },
+    "core.events": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [],
+      "summary": "Event, Reporter, CollectingReporter, Progress, and runtime hooks."
+    },
+    "core.platform": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors"
+      ],
+      "summary": "Runtime OS and architecture detection."
+    },
+    "core.paths": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.platform"
+      ],
+      "summary": "Local bin, staging, cache, and timeout constants."
+    },
+    "core.version": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors"
+      ],
+      "summary": "Version parsing and normalization."
+    },
+    "core.process": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.paths"
+      ],
+      "summary": "Subprocess execution, long commands, and executable lookup."
+    },
+    "core.retry": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events"
+      ],
+      "summary": "first_success: try source attempts in order and report failures."
+    },
+    "core.deferred": {
+      "file": "kit/machine_core.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.paths",
+        "core.process"
+      ],
+      "summary": "Deferred background task queue with drain/abandon."
+    },
+    "net.http": {
+      "file": "kit/machine_net.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.paths"
+      ],
+      "summary": "HTTP text and JSON helpers with mirror fallback."
+    },
+    "net.verify": {
+      "file": "kit/machine_net.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.process",
+        "core.paths"
+      ],
+      "summary": "SHA-256, size checks, and GPG verification."
+    },
+    "net.archive": {
+      "file": "kit/machine_net.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors"
+      ],
+      "summary": "Extract a single member from zip/tar archives."
+    },
+    "net.download": {
+      "file": "kit/machine_net.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.platform",
+        "core.paths",
+        "core.version",
+        "core.process",
+        "net.http",
+        "net.verify",
+        "net.archive",
+        "release.cache",
+        "release.github"
+      ],
+      "summary": "Batch downloader with aria2/aria2-next selection, auto-install, and urllib fallback."
+    },
+    "net.sevenzip": {
+      "file": "kit/machine_net.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.platform",
+        "core.paths",
+        "core.process",
+        "net.download",
+        "release.github"
+      ],
+      "summary": "7za project-local and 7z system helpers."
+    },
+    "release.cache": {
+      "file": "kit/machine_release.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.paths"
+      ],
+      "summary": "SQLite version cache, structured keys, and fallback specs."
+    },
+    "release.github": {
+      "file": "kit/machine_release.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.paths",
+        "net.http",
+        "release.cache"
+      ],
+      "summary": "GitHub mirrors, release API, asset selection, and GitHubAsset."
+    },
+    "install.model": {
+      "file": "kit/machine_install.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.platform",
+        "core.process",
+        "core.version"
+      ],
+      "summary": "Install forms, version policies, foreign policies, Decision, and Software."
+    },
+    "install.updater": {
+      "file": "kit/machine_install.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.platform"
+      ],
+      "summary": "Copy the running installer and write a self-update command wrapper."
+    },
+    "install.env": {
+      "file": "kit/machine_install.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.platform",
+        "core.process",
+        "core.paths"
+      ],
+      "summary": "User registry environment, shell managed blocks, MSVC detection, MSI installer."
+    },
+    "config.files": {
+      "file": "kit/machine_config.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events"
+      ],
+      "summary": "TOML/JSON read-modify-verify helpers."
+    },
+    "config.js_packages": {
+      "file": "kit/machine_config.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.process"
+      ],
+      "summary": "npm/bun global package lookup, removal, and conflict resolution."
+    },
+    "config.git_windows": {
+      "file": "kit/machine_config.pyfrag",
+      "branch": "machine",
+      "requires": [
+        "core.errors",
+        "core.events",
+        "core.platform",
+        "core.paths",
+        "core.process",
+        "net.download",
+        "net.sevenzip",
+        "release.cache",
+        "release.github",
+        "install.model",
+        "install.env"
+      ],
+      "summary": "Standard Git discovery and PortableGit installation."
+    },
+    "ui.data": {
+      "file": "kit/human_messages.pyfrag",
+      "branch": "human",
+      "requires": [],
+      "summary": "load_data / load_text: read JSON or UTF-8 text files from the pyz archive or beside the script."
+    },
+    "ui.catalog": {
+      "file": "kit/human_messages.pyfrag",
+      "branch": "human",
+      "requires": [],
+      "summary": "Symbolic event/error code to human text catalog and renderers."
+    },
+    "ui.progress": {
+      "file": "kit/human_console.pyfrag",
+      "branch": "human",
+      "requires": [
+        "ui.catalog"
+      ],
+      "summary": "Terminal spinner and display-width truncation."
+    },
+    "ui.console": {
+      "file": "kit/human_console.pyfrag",
+      "branch": "human",
+      "requires": [
+        "ui.catalog",
+        "ui.progress"
+      ],
+      "summary": "Console reporter printing rendered events."
+    },
+    "ui.interaction": {
+      "file": "kit/human_messages.pyfrag",
+      "branch": "human",
+      "requires": [],
+      "summary": "Terminal yes/no and free-form prompts."
+    },
+    "ui.window": {
+      "file": "kit/human_entry.pyfrag",
+      "branch": "human",
+      "requires": [
+        "ui.catalog",
+        "ui.progress",
+        "ui.console"
+      ],
+      "summary": "Human entrypoint that installs the console runtime and maps exit codes."
+    },
+    "ui.cli": {
+      "file": "kit/human_entry.pyfrag",
+      "branch": "human",
+      "requires": [
+        "core.errors",
+        "core.version"
+      ],
+      "summary": "argparse helpers, common switches, and epilog assembly."
+    }
+  }
+}
