@@ -199,6 +199,62 @@ def test_translate_gitignore_to_freefilesync_filters() -> None:
     assert sync_ffs.translate_gitignore_pattern("*_claims.txt", "sub") == "\\sub\\*_claims.txt"
 
 
+def test_syncignore_negation_generates_two_pair_exceptions(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    write_files(repo, {".syncignore": "*\n!app/keep.py\n", "app/keep.py": "keep\n", "app/drop.txt": "drop\n", "README.md": "readme\n"})
+    info = sync_ffs.collect_ffs_filters(repo, ["*", "!app/keep.py"], [])
+    assert info.positive_excludes == ("*\\*",)
+    assert info.negated_includes == ("\\app\\keep.py",)
+    assert info.hard_excludes == ("sync.ffs_db", "sync.ffs_lock")
+
+    code, payload, error = run_cli("--repo-root", str(repo), "--mode", "archive", "--out", "out.tar.gz")
+    assert code == 0, error
+    assert "app/keep.py" in payload["files"]
+    assert "app/drop.txt" not in payload["files"]
+    with tarfile.open(Path(str(payload["archive"])), "r:gz") as tf:
+        handle = tf.extractfile("repo.ffs_gui")
+        assert handle is not None
+        root = ET.fromstring(handle.read().decode("utf-8"))
+    pairs = root.findall("./FolderPairs/Pair")
+    assert len(pairs) == 2
+    assert [item.text for item in pairs[0].findall("./Filter/Exclude/Item")] == ["*\\*"]
+    assert [item.text for item in pairs[1].findall("./Filter/Include/Item")] == ["\\app\\keep.py"]
+    global_excludes = [item.text for item in root.findall("./Filter/Exclude/Item")]
+    assert global_excludes[:2] == ["sync.ffs_db", "sync.ffs_lock"]
+    assert "*\\*" not in global_excludes
+    assert "\\app\\keep.py" not in global_excludes
+
+
+def test_syncprotect_negation_emits_warning(tmp_path: Path) -> None:
+    repo = tmp_path / "protect-proj"
+    write_files(repo, {".syncprotect": "app/secrets.yaml\n!app/secrets.example.yaml\n", "app/secrets.yaml": "secret\n", "app/secrets.example.yaml": "example\n", "README.md": "readme\n"})
+    info = sync_ffs.collect_ffs_filters(repo, [], ["app/secrets.yaml", "!app/secrets.example.yaml"])
+    assert any("negated protect rule" in item and "!app/secrets.example.yaml" in item for item in info.warnings)
+    assert info.hard_excludes == ("sync.ffs_db", "sync.ffs_lock", "\\app\\secrets.yaml")
+
+    code, payload, error = run_cli("--repo-root", str(repo), "--mode", "archive", "--dry-run")
+    assert code == 0, error
+    assert any("negated protect rule" in item and "!app/secrets.example.yaml" in item for item in payload["warnings"])
+
+
+def test_sync_config_out_path_and_cli_override(tmp_path: Path) -> None:
+    repo = tmp_path / "out-proj"
+    write_files(repo, {".gitignore": "*.zip\n*.tar.gz\n", "README.md": "readme\n", "sync.config.toml": 'out = "dist/release.zip"\n'})
+    code, payload, error = run_cli("--repo-root", str(repo), "--mode", "archive")
+    assert code == 0, error
+    configured = (repo / "dist" / "release.zip").resolve()
+    assert Path(str(payload["archive"])) == configured
+    assert payload["format"] == "zip"
+    assert configured.is_file()
+
+    code, override, error = run_cli("--repo-root", str(repo), "--mode", "archive", "--out", "manual/override.tar.gz")
+    assert code == 0, error
+    overridden = (repo / "manual" / "override.tar.gz").resolve()
+    assert Path(str(override["archive"])) == overridden
+    assert override["format"] == "tar.gz"
+    assert overridden.is_file()
+
+
 def test_build_ffs_xml_variants_and_two_pair_exceptions() -> None:
     common = {
         "project": "demo",

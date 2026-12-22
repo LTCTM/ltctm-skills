@@ -108,7 +108,18 @@ def collect_ffs_filters(repo_root: Path, exclude_lines: Iterable[str], protect_l
         excludes.extend(source_excludes)
         includes.extend(source_includes)
         warnings.extend(source_warnings)
-    hard_excludes = list(dict.fromkeys(phrase for line in (*protect_lines, *exclude_lines) for phrase in collect_ffs_filters_from_lines([line])[0]))
+    # .syncignore / 配置 exclude 规则同样支持 ! 反选（如白名单模式）：
+    # 正规则进第一 Pair 的 Exclude，反选规则进第二条 Pair 的 Include。
+    extra_excludes, extra_includes, extra_warnings, allow_negation = _rule_phrases(_parse_rule_lines(exclude_lines), prefix="", allow_negation=allow_negation)
+    excludes.extend(extra_excludes)
+    includes.extend(extra_includes)
+    warnings.extend(extra_warnings)
+    warnings.extend(
+        f"FreeFileSync cannot express negated protect rule (!); use positive protect patterns only: {rule.stripped}"
+        for rule in _parse_rule_lines(protect_lines)
+        if rule.negated
+    )
+    hard_excludes = list(dict.fromkeys(phrase for line in protect_lines for phrase in collect_ffs_filters_from_lines([line])[0]))
     hard_excludes = ["sync.ffs_db", "sync.ffs_lock", *hard_excludes]
     return FfsFilterSet(
         positive_excludes=tuple(dict.fromkeys(excludes)),

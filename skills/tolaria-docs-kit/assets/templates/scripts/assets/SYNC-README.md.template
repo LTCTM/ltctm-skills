@@ -46,5 +46,5 @@ python sync_build.pyz --mode apply --archive "{{ARCHIVE_NAME}}" --dest "D:\path\
 
 - 当前同步模式：`{{SYNC_VARIANT}}`（Update 只新增/覆盖，不删目标文件；Mirror 会让目标与源码一致并删除多余文件；Two-way 双向合并并生成 `sync.ffs_db`）。
 - 受保护路径（`.syncprotect`，不会覆盖或删除目标端现有文件）：{{PROTECTED_LIST}}
-- `.gitignore` / `.syncignore` 中的排除项在 FreeFileSync 配置里已翻译为 `<Exclude>` 过滤器，避免镜像模式误删目标端的 `.venv/`、`output/` 等目录；`.gitignore` 的 `!` 反选通过双 `<Pair>` 例外规则保留。
+- `.gitignore` / `.syncignore` 中的排除项在 FreeFileSync 配置里已翻译为 `<Exclude>` 过滤器，避免镜像模式误删目标端的 `.venv/`、`output/` 等目录；`.gitignore` / `.syncignore` 的 `!` 反选通过双 `<Pair>` 例外规则保留。
 - 同步后命令（`PostSyncCommand`）：{{POST_SYNC}}

@@ -259,7 +259,9 @@ def build_plan(args: argparse.Namespace) -> SyncPlan:
     host: str | None = None
     build_command: str | None = None
     if args.mode == "archive":
-        archive_path = (args.out or default_archive_path(repo_root)).expanduser()
+        configured_out = str(raw_config.get("out", "") or "").strip()
+        out_path = args.out if args.out is not None else (Path(configured_out) if configured_out else None)
+        archive_path = (out_path or default_archive_path(repo_root)).expanduser()
         archive_path = archive_path if archive_path.is_absolute() else (repo_root / archive_path).resolve()
         archive_format = resolve_archive_format(archive_path, args.format)
         build_command = (args.cmd if args.cmd is not None else str(raw_config.get("build_command", ""))).strip() or None
@@ -693,6 +695,7 @@ def main(argv: list[str] | None = None) -> int:
         emit_error("error", "config_invalid", str(exc))
         return 1
 
+    ffs_info = _ffs_filters(plan)
     summary: dict[str, object] = {
         "ok": True,
         "mode": plan.mode,
@@ -707,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         "files": list(plan.files),
         "excluded": list(plan.excluded),
         "protected": list(plan.protected),
+        "warnings": list(ffs_info.warnings),
     }
 
     if plan.mode == "archive":
@@ -723,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
                         "readme": "SYNC-README.md",
                         "pyz": PYZ_NAME,
                     },
-                    "warnings": [],
+                    "warnings": list(ffs_info.warnings),
                 }
             )
             emit(summary)

@@ -6,6 +6,8 @@
 # - 目标机器不存在该文件时（SSH 模式）：首次写入，方便全新机器自举。
 # - 即使本地删除该文件：也绝不会清理目标机器上的受保护文件。
 # - --mode archive 打包时：默认不打进压缩包，防止手动解压覆盖对方配置；加 --include-protected 才包含。
+# - 只写正向保护路径，不要使用 ! 反选：FreeFileSync 全局 <Exclude> 无法表达撤保护，
+#   ! 规则会写入 JSON warnings 并被 FreeFileSync 过滤器忽略（sync_build 自身引擎仍按该规则取消保护）。
 #
 # 示例：
 # app/sensitive_api_config.json

@@ -76,7 +76,7 @@ d2 查找顺序：`<repo_root>/<site_dir>/bin/d2(.exe)` → 系统 `PATH`。支�
 1. **第一层 `.gitignore`**：优先用 `git ls-files -z --cached --others --exclude-standard` 取「已跟踪 + 未跟踪但未忽略」的文件（自动遵守各级 `.gitignore`、`.git/info/exclude` 与全局 gitignore）；无 git 或非 git 目录时自动回退到内置纯 Python `.gitignore` 遍历（也可用 `--no-git` 强制回退）。`.venv/`、`output/`、`.web/bin/`、`.web/themes/`、`*.svg` 等生成物不会同步。
 2. **第二层 `.syncignore` 与 `.syncprotect`（随仓库提交）**：两个文件都是**纯 `.gitignore` 语法**（`#` 注释、`!` 反选、`**` 通配、尾部 `/` 目录限定），分别处理「已被 git 跟踪、但不想同步或不能覆盖目标机器」的文件：
    - `.syncignore`（额外排除）：不打包、不上传；若之前同步过，远端对应受管文件会在下次同步时清理。
-   - `.syncprotect`（防覆盖保护）：**目标机器已存在时绝不覆盖**（保留服务器 / 另一台电脑自己的配置）；目标机器不存在时首次写入（SSH 模式方便全新机器自举）；即使本地删除该文件，也绝不会清理目标机器上的受保护文件。在 FreeFileSync 配置中它会进入全局 `<Exclude>`，所有文件夹对都生效，镜像模式也不会删除对方配置。
+   - `.syncprotect`（防覆盖保护）：**目标机器已存在时绝不覆盖**（保留服务器 / 另一台电脑自己的配置）；目标机器不存在时首次写入（SSH 模式方便全新机器自举）；即使本地删除该文件，也绝不会清理目标机器上的受保护文件。在 FreeFileSync 配置中它会进入全局 `<Exclude>`，所有文件夹对都生效，镜像模式也不会删除对方配置。只写正向保护路径，不要用 `!` 反选：FreeFileSync 全局 `<Exclude>` 无法表达撤保护，出现 `!` 时会被忽略并在 JSON `warnings` 中提示（`sync_build` 自身引擎仍支持取消保护）。
    - 典型例子：把 `app/sensitive_api_config.json`、`.web/hugo.yaml` 等已提交默认模板、但各机器端点/端口不同的配置写进 `.syncprotect`。
 3. **第三层 `sync.config.toml` 的 `exclude` / `protect` 数组与 `--exclude` / `--protect` 参数**：只对本机生效的临时规则，不必提交到仓库。
 
@@ -110,7 +110,7 @@ uv run --project .scripts .scripts/sync_build.py --mode archive --out source.zip
 ```
 
 - **FreeFileSync 模式映射**（完整说明与 `a.py` / `b.py` 示例见 [freefilesync-modes.md](freefilesync-modes.md)）：`--sync-variant update`（默认，只新增/覆盖、不删目标文件）、`--mirror` / `--sync-variant mirror`（镜像：删除目标端独有的未忽略/未保护文件，例如目标端遗留的旧脚本 `b.py`）、`--sync-variant two-way`（双向合并，FreeFileSync 会用 `sync.ffs_db`）；`--compare` 默认 `content`（同长度同秒修改也能识别）；`--deletion-policy` 默认 `recycle-bin`（Windows 回收站），可选 `permanent` / `versioning`（需 `--versioning-folder`）。
-- **过滤器翻译**：`.gitignore` / `.syncignore` 的排除规则翻译为 FreeFileSync `<Exclude>` 项（如 `*.log` → `*\*.log`、`build/` → `*\build\`、`/dist/` → `\dist\`）；`.gitignore` 的 `!` 反选（如 `!*_claims.txt`）按 FreeFileSync 官方手册的双文件夹对例外法生成第二条 `<Pair>`（第一条本地 `<Filter>` 放排除，第二条本地 `<Include>` 放反选）；`.syncprotect` 与 `sync.ffs_db`/`sync.ffs_lock` 放全局 `<Exclude>`。无法用 FreeFileSync 过滤器表达的 `|`/`;` 规则会写入 JSON `warnings`。
+- **过滤器翻译**：`.gitignore` / `.syncignore`（以及 `sync.config.toml` 的 `exclude` 与 `--exclude`）的排除规则翻译为 FreeFileSync `<Exclude>` 项（如 `*.log` → `*\*.log`、`build/` → `*\build\`、`/dist/` → `\dist\`）；这些规则中的 `!` 反选（如 `!*_claims.txt`）按 FreeFileSync 官方手册的双文件夹对例外法生成第二条 `<Pair>`（第一条本地 `<Filter>` 放排除，第二条本地 `<Include>` 放反选）；`.syncprotect` 与 `sync.ffs_db`/`sync.ffs_lock` 放全局 `<Exclude>`，其中 `!` 反选无法用全局 `<Exclude>` 表达，会被忽略并写入 JSON `warnings`。无法用 FreeFileSync 过滤器表达的 `|`/`;` 规则也会写入 JSON `warnings`。
 - `sync.config.toml` 的 `build_command` 会写入 `<PostSyncCommand Condition="Completion">`，FreeFileSync 同步成功后可自动执行构建；`--cmd` 可覆盖。
 - 本地配置生成由 `sync_build.py` + `sync_ffs.py` 完成（运行在 `.scripts` uv 环境，用 `lxml.etree` 构造 FreeFileSync 14 XML，用 `pathspec.GitIgnoreSpec` 匹配 `.gitignore`）；`sync_build.py --mode write-ffs --out DIR [--target PATH] [--mirror]` 可在目标目录重新生成 `.ffs_gui`/`.ffs_batch`，带 `--target` 时把源/目标写成绝对路径，可直接双击 `.ffs_gui`。
 - `sync_build.pyz` 是带 shebang 的 Python zipapp：由 `sync_bundle.py` 作为 `__main__.py`，内嵌 `pathspec` 与 `.scripts/assets/` 模板（`apply-sync.cmd.template`、`apply-sync.sh.template`、`SYNC-README.md.template`）。可在没有 `.scripts/.venv` 的机器上直接用 `python sync_build.pyz ...`（Linux 用 `python3 sync_build.pyz ...`，Python 3.11+，目标端无需安装第三方包）运行：
@@ -121,7 +121,7 @@ uv run --project .scripts .scripts/sync_build.py --mode archive --out source.zip
 
 ### 推送到 Linux 服务器并远端构建（`--mode ssh`，默认模式）
 
-1. 复制根目录 `sync.config.example.toml` 为 `sync.config.toml`（已被 `.gitignore` 排除），填写 `ssh_user`、`host_env`（存放服务器主机名/IP 的环境变量名）、`remote_base`（默认 `builds`）、`remote_name`、`build_command`（默认 `uv run --project .scripts just build`）及可选的 `sync_variant` / `compare` / `deletion_policy` / `exclude` / `protect`。
+1. 复制根目录 `sync.config.example.toml` 为 `sync.config.toml`（已被 `.gitignore` 排除），填写 `ssh_user`、`host_env`（存放服务器主机名/IP 的环境变量名）、`remote_base`（默认 `builds`）、`remote_name`、`build_command`（默认 `uv run --project .scripts just build`）及可选的 `out`（`--mode archive` 输出路径）、`sync_variant` / `compare` / `deletion_policy` / `exclude` / `protect`。
 2. 首次在服务器上构建前，先在服务器上安装一次工具链（Linux 版 Hugo / Hextra / d2）：
    ```bash
    uv run --no-project python .init_hugo_env/install_hugo.py .web

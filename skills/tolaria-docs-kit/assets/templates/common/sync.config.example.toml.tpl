@@ -31,6 +31,11 @@ compare = "content"
 deletion_policy = "recycle-bin"
 # versioning_folder = ".sync-backup"
 
+# --mode archive 的输出路径（默认 <repo-root>/<project>-sync.tar.gz；相对路径按仓库根解析；CLI --out 可覆盖）。
+# 后缀为 .zip 时自动生成 zip；其他后缀默认 tar.gz。
+# out = "dist/{{PROJECT_NAME}}-sync.zip"
+
 # 可选：仅对本机生效的额外排除 / 保护规则（gitignore 语法；团队共享规则写进 .syncignore / .syncprotect）。
+# protect 只建议写正向保护路径：FreeFileSync 全局 <Exclude> 无法表达 ! 反选，! 规则会进入 JSON warnings 并被忽略。
 # exclude = ["tests/fixtures/large-data/**"]
 # protect = ["app/sensitive_api_config.json"]

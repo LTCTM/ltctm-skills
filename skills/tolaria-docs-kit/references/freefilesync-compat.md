@@ -85,7 +85,7 @@
 - `PostSyncCommand Condition` 取 `Completion`、`Success`、`Errors`；`VersioningFolder Style` 取 `Replace`、`TimeStamp-Folder`、`TimeStamp-File`；`Errors` 属性 `Ignore=false Retry=0 Delay=5`。
 - FreeFileSync 14 命令行目录覆盖参数是 `-DirPair <left> <right>`（可重复，仅允许用于单个配置文件）；若配置含目录对级设置（如例外 `<Pair><Filter>`）则 `-DirPair` 直接报错，因此模板统一用 `%SYNC_LEFT%` / `%SYNC_RIGHT%` 宏 + 启动脚本设置环境变量（`expandMacros()` 展开环境变量）。
 
-## .gitignore → FreeFileSync 过滤器翻译（`sync_ffs.py`）
+## .gitignore / .syncignore → FreeFileSync 过滤器翻译（`sync_ffs.py`）
 
 - 大小写不敏感；分隔符统一 `\`；`*` 可跨越路径分隔符，`?` 不跨分隔符。
 - 无 `/` 的模式加 `*\` 前缀（任意深度含根目录，源自 `path_filter.cpp` 对 `*\abc` 的解析：同时加入 `*\abc` 与根 `abc` 两个掩码）：
@@ -95,11 +95,13 @@
 - 前导 `/` 或中间含 `/` 的模式以 `\` 锚定根目录：`/dist/` → `\dist\`；`docs/*.tmp` → `\docs\*.tmp`。
 - `**/` 前缀视作非锚定；`/**/` → `\*\`；末尾 `/**` 转成目录规则（尾随 `\`）；嵌套 `.gitignore` 的模式加 `\<base>\` 前缀并锚定。
 - 规则中含 `|` 或 `;`（FreeFileSync 过滤器分隔符）时无法表达，跳过并记录到 JSON `warnings`。
-- `!` 反选（如 `!*_claims.txt`、`!/.web/layouts/**/*.html`、`!/.web/assets/icons/**`）：FreeFileSync `<Exclude>` 恒优先于 `<Include>`，所以按官方双 folder pair 例外法生成两条 `<Pair>`：
+- `.syncprotect` / `protect` 的 `!` 反选无法用全局 `<Exclude>` 表达：该反选被忽略并记录到 JSON `warnings`，保护配置只应使用正向路径规则。
+- `.gitignore`、`.syncignore`、`sync.config.toml` 的 `exclude` 与 `--exclude` 走同一套翻译和 `!` 反选处理（`.syncignore` 等额外规则按仓库根前缀处理），不会把正规则丢进全局硬排除。
+- `!` 反选（如 `!*_claims.txt`、`!/.web/layouts/**/*.html`、`!/.web/assets/icons/**`、`.syncignore` 的 `*` + `!app/keep.py`）：FreeFileSync `<Exclude>` 恒优先于 `<Include>`，所以按官方双 folder pair 例外法生成两条 `<Pair>`：
   - 全局 `<Filter><Exclude>` 只放硬排除：`.syncprotect` 翻译项、`sync.ffs_db`、`sync.ffs_lock`、`.sync-build-files`、`.sync-build-protect`、`.<project>.sync`（`base_tools.cpp` 的 `mergeFilterConfig` 会把全局 Exclude 合并进每个 pair）。
-  - Pair 1 本地 `<Filter>`：`<Include>*</Include>`，`<Exclude>` 放所有普通 `.gitignore` 正规则翻译项。
+  - Pair 1 本地 `<Filter>`：`<Include>*</Include>`，`<Exclude>` 放所有普通正规则翻译项（来自 `.gitignore` 与额外排除规则）。
   - Pair 2 本地 `<Filter>`：`<Include>` 放 `!` 反选翻译项，`<Exclude/>` 空；本地 Include 优先于全局 Include（本地为 `*` 时继承全局），Pair 2 只同步反选回来的文件，与 Pair 1 无重叠。
-- `.syncprotect` 放全局 `<Exclude>`，因此即使被 `.gitignore` 的 `!` 反选也永不覆盖、永不删除。
+- `.syncprotect` 放全局 `<Exclude>`，因此即使被 `.gitignore` / `.syncignore` 的 `!` 反选也永不覆盖、永不删除；但其自身不支持 `!` 撤保护（无法表达，忽略并告警）。
 
 ## 本机 FreeFileSync 14.13 实测记录（2026-12-20）
 

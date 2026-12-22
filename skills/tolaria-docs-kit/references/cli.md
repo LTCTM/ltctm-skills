@@ -157,10 +157,10 @@ uv run --project .scripts .scripts/sync_build.py --mode apply --archive PKG.tar.
 | --- | --- | --- |
 | `--repo-root PATH` | 脚本上级目录 | 仓库根 |
 | `--mode ssh\|archive\|apply\|write-ffs\|extract-resources`（本地 `sync_build.py`） | `ssh` | `ssh`：推送源码并远端构建；`archive`：生成 FreeFileSync 兼容同步包；`apply`：把压缩包应用到本地目录（委托 `sync_bundle.run_apply`）；`write-ffs`：本地用 lxml 写 `.ffs_gui`/`.ffs_batch`/启动脚本；`extract-resources`：自解压内嵌 assets 模板。`sync_build.pyz` 仅支持 `apply`（默认）、`apply-bundle`、`extract-resources` |
-| `--config PATH` | `<repo-root>/sync.config.toml` | 同步配置 TOML（`ssh_user`、`host_env`、`remote_base`、`remote_name`、`build_command`、`exclude`、`protect`、`sync_variant`、`compare`、`deletion_policy`、`versioning_folder`）；`archive` 模式下不存在也可运行 |
+| `--config PATH` | `<repo-root>/sync.config.toml` | 同步配置 TOML（`ssh_user`、`host_env`、`remote_base`、`remote_name`、`build_command`、`out`、`exclude`、`protect`、`sync_variant`、`compare`、`deletion_policy`、`versioning_folder`）；`out` 仅 `--mode archive` 使用，`archive` 模式下配置文件不存在也可运行 |
 | `--ignore-file PATH` | `<repo-root>/.syncignore` | 额外排除规则文件，纯 `.gitignore` 语法 |
 | `--protect-file PATH` | `<repo-root>/.syncprotect` | 防覆盖保护规则文件，纯 `.gitignore` 语法 |
-| `--out PATH` | `archive`：`<repo-root>/<project>-sync.tar.gz`；`write-ffs`/`extract-resources`：`.` | `archive` 输出路径（相对路径按 `--repo-root` 解析）；项目名依次取根 `pyproject.toml`、`app/pyproject.toml` 的 `project.name`，回退目录名 |
+| `--out PATH` | `archive`：`sync.config.toml` 的 `out`，回退 `<repo-root>/<project>-sync.tar.gz`；`write-ffs`/`extract-resources`：`.` | `archive` 输出路径（优先级 `--out` > `sync.config.toml` 的 `out` > 默认值；相对路径按 `--repo-root` 解析）；项目名依次取根 `pyproject.toml`、`app/pyproject.toml` 的 `project.name`，回退目录名 |
 | `--format zip\|tar.gz` | 按 `--out` 后缀推断，否则 `tar.gz` | 压缩格式：默认 `tar.gz`（文件多且小更划算）；`.zip` 后缀推断为 `zip`，`.tar.gz` / `.tgz` / `.tar` 推断为 `tar.gz` |
 | `--sync-variant update\|mirror\|two-way` / `--mirror` | `update` | FreeFileSync 同步方向：Update 只新增/覆盖不删；Mirror 删除目标端未忽略/未保护的多余文件（`--mirror` 是快捷方式）；Two-way 双向合并（用 `sync.ffs_db`） |
 | `--compare content\|time-size\|size` | `content` | FreeFileSync 对比模式；源码同步默认按内容对比 |
@@ -176,7 +176,7 @@ uv run --project .scripts .scripts/sync_build.py --mode apply --archive PKG.tar.
 
 **同步包结构与保护语义**：
 - `archive` 压缩包包含：`files/`、`<project>.ffs_gui`、`<project>.ffs_batch`（FreeFileSync 14 `XmlFormat="23"`，`<Filter>` 使用 `<Item>` 子节点且 `<SizeMax Unit="None">0</SizeMax>`）、`apply-sync.cmd`、`apply-sync.sh`（设置 `SYNC_LEFT`/`SYNC_RIGHT` 后调起 FreeFileSync；Windows 默认打开 GUI 供人工预览合并）、`sync_build.pyz`（内嵌 `pathspec` 与 assets 模板的自包含单文件 zipapp，Python 3.11+ 直接 `python sync_build.pyz` 运行）、`.sync-payload.json`、`SYNC-README.md`。
-- `.gitignore` 普通规则翻译为 FreeFileSync `<Exclude>`（无斜杠加 `*\` 前缀，如 `*.log` → `*\*.log`、`build/` → `*\build\`）；`!` 反选按官方手册的双文件夹对例外法生成第二条 `<Pair>`（第一条本地 `<Exclude>` 放普通排除，第二条本地 `<Include>` 放反选模式）；`.syncprotect` 与 `sync.ffs_db`/`sync.ffs_lock` 放全局 `<Exclude>`，所有 Pair 生效。
+- `.gitignore` / `.syncignore`（以及 `sync.config.toml` 的 `exclude` 与 `--exclude`）普通规则翻译为 FreeFileSync `<Exclude>`（无斜杠加 `*\` 前缀，如 `*.log` → `*\*.log`、`build/` → `*\build\`）；这些规则中的 `!` 反选均按官方手册的双文件夹对例外法生成第二条 `<Pair>`（第一条本地 `<Exclude>` 放普通排除，第二条本地 `<Include>` 放反选模式）；`.syncprotect` 与 `sync.ffs_db`/`sync.ffs_lock` 放全局 `<Exclude>`，所有 Pair 生效。`.syncprotect` / `protect` 只建议写正向保护规则：FreeFileSync 全局 `<Exclude>` 无法表达 `!` 撤保护，出现 `!` 反选时该规则会被忽略并写入 JSON `warnings`（`sync_build` 自身引擎仍按该规则取消保护）。
 - `archive` 默认从 `files/` 省略 `.syncprotect` 文件（`skipped_protected` 列出），防止手动解压覆盖目标机配置；传 `--include-protected` 才包含。
 - `ssh` / `apply` 使用同一引擎（`.sync-build-files` / `.sync-build-protect` 清单）：目标端已存在的受保护文件绝不覆盖，缺失时首次写入，本地删除受保护文件也不清理远端；默认删除上次受管但本次移除的文件；`--mirror` 再清理目标端未被 `.gitignore`/`.syncignore`/`.syncprotect` 覆盖且不在本次源码中的文件（完整示例见 [freefilesync-modes.md](freefilesync-modes.md)）。SSH 负载与压缩包同构，远端通过 `sync_build.pyz --mode apply-bundle` 执行同一逻辑，服务器无需 `.git`。
 - 远端构建日志输出到 stderr，本地 stdout 只输出一行 JSON。
