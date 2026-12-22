@@ -1,6 +1,6 @@
 [project]
 name = "tolaria-docs-kit"
-version = "2026.12.20.10"
+version = "2026.12.22.1"
 requires-python = ">=3.11"
 dependencies = ["pyyaml>=6.0", "lxml>=5.0", "pathspec>=1.0"]
 

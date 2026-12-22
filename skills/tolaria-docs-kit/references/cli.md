@@ -160,7 +160,7 @@ uv run --project .scripts .scripts/sync_build.py --mode apply --archive PKG.tar.
 | `--config PATH` | `<repo-root>/sync.config.toml` | 同步配置 TOML（`ssh_user`、`host_env`、`remote_base`、`remote_name`、`build_command`、`exclude`、`protect`、`sync_variant`、`compare`、`deletion_policy`、`versioning_folder`）；`archive` 模式下不存在也可运行 |
 | `--ignore-file PATH` | `<repo-root>/.syncignore` | 额外排除规则文件，纯 `.gitignore` 语法 |
 | `--protect-file PATH` | `<repo-root>/.syncprotect` | 防覆盖保护规则文件，纯 `.gitignore` 语法 |
-| `--out PATH` | `archive`：`<repo-root>/<project>-sync.tar.gz`；`write-ffs`/`extract-resources`：`.` | `archive` 输出路径（相对路径按 `--repo-root` 解析）；项目名取根 `pyproject.toml` 的 `project.name`，回退目录名 |
+| `--out PATH` | `archive`：`<repo-root>/<project>-sync.tar.gz`；`write-ffs`/`extract-resources`：`.` | `archive` 输出路径（相对路径按 `--repo-root` 解析）；项目名依次取根 `pyproject.toml`、`app/pyproject.toml` 的 `project.name`，回退目录名 |
 | `--format zip\|tar.gz` | 按 `--out` 后缀推断，否则 `tar.gz` | 压缩格式：默认 `tar.gz`（文件多且小更划算）；`.zip` 后缀推断为 `zip`，`.tar.gz` / `.tgz` / `.tar` 推断为 `tar.gz` |
 | `--sync-variant update\|mirror\|two-way` / `--mirror` | `update` | FreeFileSync 同步方向：Update 只新增/覆盖不删；Mirror 删除目标端未忽略/未保护的多余文件（`--mirror` 是快捷方式）；Two-way 双向合并（用 `sync.ffs_db`） |
 | `--compare content\|time-size\|size` | `content` | FreeFileSync 对比模式；源码同步默认按内容对比 |

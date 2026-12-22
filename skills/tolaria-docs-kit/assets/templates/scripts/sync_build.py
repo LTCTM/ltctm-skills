@@ -118,15 +118,22 @@ class SyncPlan:
 # ===== 配置与计划 =====
 
 
+PROJECT_NAME_SOURCES = ("pyproject.toml", "app/pyproject.toml")
+
+
+def _pyproject_project_name(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return ""
+    project = data.get("project")
+    return str(project.get("name", "")) if isinstance(project, dict) else ""
+
+
 def default_project_name(repo_root: Path) -> str:
-    raw = ""
-    pyproject = repo_root / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-            raw = str(data.get("project", {}).get("name", ""))
-        except (OSError, tomllib.TOMLDecodeError):
-            raw = ""
+    raw = next((name for rel in PROJECT_NAME_SOURCES if (name := _pyproject_project_name(repo_root / rel))), "")
     slug = SLUG_SAFE_RE.sub("-", raw or repo_root.name).strip(".-")
     return slug or "project"
 

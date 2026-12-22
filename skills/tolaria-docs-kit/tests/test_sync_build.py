@@ -245,6 +245,28 @@ def test_build_ffs_xml_variants_and_two_pair_exceptions() -> None:
     assert changes.find("Right").attrib == {"Create": "left", "Update": "left", "Delete": "left"}
 
 
+def test_default_project_name_detects_root_or_app_uv_project(tmp_path: Path) -> None:
+    repo = tmp_path / "repo-name"
+    write_files(repo, {"README.md": "x\n", "app/pyproject.toml": '[project]\nname = "app-tool"\n'})
+    assert sync_build.default_project_name(repo) == "app-tool"
+    code, payload, error = run_cli("--repo-root", str(repo), "--mode", "archive", "--dry-run")
+    assert code == 0, error
+    assert payload["project"] == "app-tool"
+    assert payload["ffs"]["ffs_gui"] == "app-tool.ffs_gui"
+    assert payload["archive"] == str(repo / "app-tool-sync.tar.gz")
+
+    # 根 pyproject.toml 优先；根解析失败或缺少 project.name 时继续探测 app/pyproject.toml
+    write_files(repo, {"pyproject.toml": '[project]\nname = "root-tool"\n'})
+    assert sync_build.default_project_name(repo) == "root-tool"
+    write_files(repo, {"pyproject.toml": "[broken"})
+    assert sync_build.default_project_name(repo) == "app-tool"
+    write_files(repo, {"pyproject.toml": '[project]\nversion = "1.0"\n'})
+    assert sync_build.default_project_name(repo) == "app-tool"
+
+    write_files(repo, {"pyproject.toml": "[tool.other]\nvalue = 1\n", "app/pyproject.toml": "[broken"})
+    assert sync_build.default_project_name(repo) == "repo-name"
+
+
 def test_archive_mode_creates_freefilesync_bundle(tmp_path: Path) -> None:
     target = scaffold_archive_project(tmp_path)
     code, payload, error = run_cli("--repo-root", str(target), "--mode", "archive")
