@@ -88,7 +88,7 @@ class KitError(Exception): ...
 | `core.platform` | 运行时识别操作系统与架构（`Platform`、`Os`、`Arch`、`PLATFORM`、`IS_WINDOWS`）。 |
 | `core.paths` | 本地 bin、应用数据、暂存目录、缓存文件与超时常量。 |
 | `core.version` | 版本解析与规范化。 |
-| `core.process` | 子进程执行、长命令输出折叠、可执行文件查找。 |
+| `core.process` | 子进程执行、长命令输出折叠、可执行文件查找；机器输出模式下把子进程输出折叠为 `process.output` 事件。 |
 | `core.retry` | `first_success`：按顺序尝试多个来源，全部失败时抛符号错误。 |
 | `core.deferred` | `Deferred`：后台任务队列，`start` 立即返回，末尾 `drain` 统一等待，`abandon` 中途收掉。 |
 | `net.http` | HTTP 文本/JSON 获取与候选地址回退。 |
@@ -113,7 +113,8 @@ class KitError(Exception): ...
 | `ui.interaction` | 是/否与自由输入终端提示。 |
 | `ui.progress` | 终端 spinner 与显示宽度截断。 |
 | `ui.console` | 实现 `Reporter` 的控制台输出器。 |
-| `ui.window` | 输出末端入口 `entrypoint(main)`：安装控制台运行时、映射数字退出码。 |
+| `ui.json` | `JsonReporter`：事件流逐行输出为 stdout NDJSON，终结对象（`error` / `manual` / `cancelled`）输出到 stderr；`use_json_output()` 切换运行时，`json_output_active()` 查询状态。 |
+| `ui.window` | 输出末端入口 `entrypoint(main)`：安装控制台运行时、映射数字退出码；当前 Reporter 提供 `failure` / `manual` / `cancelled` 时把终结状态委托给它（机器输出模式）。 |
 | `ui.data` | `load_data()` / `load_text()`：从 pyz 压缩包或脚本旁边读取 JSON 数据或 UTF-8 文本文件。 |
 | `ui.cli` | `argparse` 辅助、公共开关与帮助尾部拼装。 |
 

@@ -13,15 +13,27 @@ def entrypoint(main) -> None:
     try:
         main()
     except ManualStep as step:
-        print(f"[*] {render_failure(step.code, step.details)}", flush=True)
+        if not _report_terminal("manual", step.code, step.details):
+            print(f"[*] {render_failure(step.code, step.details)}", flush=True)
         sys.exit(0)
     except KitError as exc:
-        print(f"[-] {render_failure(exc.code, exc.details)}", file=sys.stderr)
-        print(f"[-] {render_code('entry.retry_hint')}", file=sys.stderr)
+        if not _report_terminal("failure", exc.code, exc.details):
+            print(f"[-] {render_failure(exc.code, exc.details)}", file=sys.stderr)
+            print(f"[-] {render_code('entry.retry_hint')}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
-        print(f"\n[-] {render_code('entry.cancelled')}", file=sys.stderr)
+        if not _report_terminal("cancelled"):
+            print(f"\n[-] {render_code('entry.cancelled')}", file=sys.stderr)
         sys.exit(130)
+
+
+def _report_terminal(method: str, *args) -> bool:
+    """Delegate a terminal state to the active reporter; False means it only speaks human."""
+    handler = getattr(get_reporter(), method, None)
+    if handler is None:
+        return False
+    handler(*args)
+    return True
 
 
 # <<< SCAFFOLD ui.window <<<
@@ -41,6 +53,7 @@ class Cli:
         "version_help": "show installer version and exit",
         "check_help": "read-only check; no downloads or writes",
         "dry_run_help": "print the plan; no downloads or writes",
+        "json_help": "emit machine-readable NDJSON events on stdout; implies non-interactive",
         "own_help": "use the script-managed copy instead of another installation",
         "yes_help": "skip interactive confirmation when the default is safe",
         "force_help": "reinstall or upgrade the script-managed copy",
@@ -83,6 +96,7 @@ class Cli:
 
     @classmethod
     def add_common(cls, parser: argparse.ArgumentParser, *, force: bool = False, yes: bool = False, own: bool = False) -> None:
+        parser.add_argument("--json", action="store_true", help=cls.LABELS["json_help"])
         group = parser.add_mutually_exclusive_group()
         group.add_argument("--check", action="store_true", help=cls.LABELS["check_help"])
         group.add_argument("--dry-run", action="store_true", help=cls.LABELS["dry_run_help"])

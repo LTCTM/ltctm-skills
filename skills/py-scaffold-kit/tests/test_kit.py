@@ -108,6 +108,115 @@ def test_assembled_machine_events_reach_collecting_reporter(tmp_path: Path) -> N
     assert module.PLATFORM.os.value in {"windows", "linux", "macos"}
 
 
+def _load_assembled(tmp_path: Path, name: str, content: str):
+    target = tmp_path / f"{name}.py"
+    target.write_text(content, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, target)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_json_reporter_streams_ndjson_on_stdout(tmp_path: Path, capsys) -> None:
+    business = tmp_path / "business.py"
+    business.write_text("# >>> SCAFFOLD demo.machine >>>\ndef do_work() -> int:\n    emit('info', 'demo.started', count=2)\n    return 0\n# <<< SCAFFOLD demo.machine <<<\n", encoding="utf-8")
+    sources = [KIT_DIR / "machine_core.pyfrag", KIT_DIR / "human_console.pyfrag", business]
+    content = assemble.assemble(
+        ["core.errors", "core.events", "core.platform", "ui.json", "demo.machine"], sources, manifest=assemble.load_manifest(MANIFEST), requires={"demo.machine.branch": "machine"}, prune=False
+    )
+    module = _load_assembled(tmp_path, "assembled_json", content)
+    assert not module.json_output_active()
+    module.use_json_output()
+    assert module.json_output_active()
+    assert module.do_work() == 0
+    out_lines = capsys.readouterr().out.splitlines()
+    assert json.loads(out_lines[0]) == {"type": "event", "level": "info", "code": "demo.started", "data": {"count": 2}}
+    module.JsonReporter().failure("demo.boom", {"x": 1})
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(captured.err.splitlines()[0]) == {"type": "error", "code": "demo.boom", "details": {"x": 1}}
+
+
+def test_json_mode_folds_child_output_into_events(tmp_path: Path, capsys) -> None:
+    business = tmp_path / "business.py"
+    business.write_text(
+        "# >>> SCAFFOLD demo.machine >>>\nimport sys\n\n\ndef speak() -> str:\n    result = Process.run([sys.executable, '-c', 'print(\"child-hello\")'])\n    return result.stdout\n# <<< SCAFFOLD demo.machine <<<\n",
+        encoding="utf-8",
+    )
+    sources = [KIT_DIR / "machine_core.pyfrag", KIT_DIR / "human_console.pyfrag", business]
+    content = assemble.assemble(
+        ["core.errors", "core.events", "core.platform", "core.paths", "core.process", "ui.json", "demo.machine"],
+        sources,
+        manifest=assemble.load_manifest(MANIFEST),
+        requires={"demo.machine.branch": "machine"},
+        prune=False,
+    )
+    module = _load_assembled(tmp_path, "assembled_folded", content)
+    module.use_json_output()
+    assert module.speak().strip() == "child-hello"
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [line["code"] for line in lines] == ["process.run", "process.output"]
+    assert lines[1]["data"]["output"] == "child-hello"
+
+
+def test_entrypoint_delegates_terminal_states_to_json_reporter(tmp_path: Path, capsys) -> None:
+    import pytest
+
+    business = tmp_path / "business.py"
+    business.write_text("# >>> SCAFFOLD demo.machine >>>\ndef boom() -> None:\n    raise KitError('demo.boom', x=1)\n# <<< SCAFFOLD demo.machine <<<\n", encoding="utf-8")
+    sources = [KIT_DIR / "machine_core.pyfrag", KIT_DIR / "human_messages.pyfrag", KIT_DIR / "human_console.pyfrag", KIT_DIR / "human_entry.pyfrag", business]
+    content = assemble.assemble(
+        ["core.errors", "core.events", "core.platform", "ui.catalog", "ui.progress", "ui.console", "ui.json", "ui.window", "demo.machine"],
+        sources,
+        manifest=assemble.load_manifest(MANIFEST),
+        requires={"demo.machine.branch": "machine"},
+        prune=False,
+    )
+    module = _load_assembled(tmp_path, "assembled_entry", content)
+
+    def json_main() -> None:
+        module.use_json_output()
+        module.boom()
+
+    with pytest.raises(SystemExit) as caught:
+        module.entrypoint(json_main)
+    assert caught.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(captured.err.splitlines()[-1]) == {"type": "error", "code": "demo.boom", "details": {"x": 1}}
+
+    def manual_main() -> None:
+        module.use_json_output()
+        raise module.ManualStep("demo.manual", step="run-again")
+
+    with pytest.raises(SystemExit) as caught:
+        module.entrypoint(manual_main)
+    assert caught.value.code == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.err.splitlines()[-1]) == {"type": "manual", "code": "demo.manual", "details": {"step": "run-again"}}
+
+    def cancel_main() -> None:
+        module.use_json_output()
+        raise KeyboardInterrupt
+
+    with pytest.raises(SystemExit) as caught:
+        module.entrypoint(cancel_main)
+    assert caught.value.code == 130
+    captured = capsys.readouterr()
+    assert json.loads(captured.err.splitlines()[-1]) == {"type": "cancelled"}
+
+    def human_main() -> None:
+        module.boom()
+
+    with pytest.raises(SystemExit) as caught:
+        module.entrypoint(human_main)
+    assert caught.value.code == 1
+    captured = capsys.readouterr()
+    assert "demo.boom" in captured.err
+
+
 def test_embed_data_inlines_json_and_survives_pruning(tmp_path: Path) -> None:
     import json
 

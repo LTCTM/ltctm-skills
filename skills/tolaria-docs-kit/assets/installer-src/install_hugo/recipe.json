@@ -47,6 +47,7 @@
       "ui.progress",
       "ui.window",
       "ui.cli",
+      "ui.json",
       "business.install_hugo.constants",
       "business.install_hugo.logic"
     ]
@@ -74,6 +75,7 @@
     "ui.console",
     "ui.window",
     "ui.cli",
+    "ui.json",
     "business.install_hugo.catalog",
     "business.install_hugo.cli"
   ],

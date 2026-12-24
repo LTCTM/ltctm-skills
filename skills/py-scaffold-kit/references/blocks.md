@@ -16,7 +16,7 @@
 | `core.platform` | `core.errors` | 运行时探测 `Os` / `Arch` / `Platform`，导出 `PLATFORM`、`IS_WINDOWS`、`IS_MACOS`；不支持架构时抛 `platform.unsupported_arch`。 |
 | `core.paths` | `core.platform` | `LOCAL_BIN`、`APP_DATA`、`LTCTM_HOME`、`STAGING_DIR`、`VERSION_CACHE_FILE`、超时常量。 |
 | `core.version` | `core.errors` | `parse_version`、`normalize_version`；错误 code 为 `version.empty` / `version.invalid`。 |
-| `core.process` | `core.errors`、`core.events`、`core.paths` | `run_long_command`（输出折叠、进度、超时/失败错误）、`Process.run` / `version_text` / `run_lenient` / `locate`。 |
+| `core.process` | `core.errors`、`core.events`、`core.paths` | `run_long_command`（输出折叠、进度、超时/失败错误）、`Process.run` / `version_text` / `run_lenient` / `locate`。`Process.run` 支持 `stdin_text`；当前 Reporter 声明 `owns_stdout`（如 `JsonReporter`）时，非 `capture` 的子进程输出会被折叠并作为 `process.output` 事件发出（尾部 4000 字符），不污染 stdout 事件流。 |
 | `core.retry` | `core.errors`、`core.events` | `first_success(attempts)`：依次尝试 `(label, action)`，成功返回标签，失败发 `retry.failed` 并最终抛 `retry.all_failed`。 |
 | `core.deferred` | `core.errors`、`core.events`、`core.paths`、`core.process` | `Deferred`：后台任务队列，`start(name, argv, timeout)` / `drain()` / `abandon()`，事件为 `deferred.*`。 |
 
@@ -69,13 +69,14 @@
 | --- | --- | --- |
 | `ui.progress` | `ui.catalog` | `Spinner`（TTY 才绘制）、显示宽度截断、`_console_progress`。 |
 | `ui.console` | `ui.catalog`、`ui.progress` | `ConsoleReporter`：把事件渲染成带级别前缀的文本，提供 `progress` 工厂。 |
+| `ui.json` | `core.events` | `JsonReporter`（`owns_stdout = True`）：事件逐行输出为 stdout NDJSON（`{"type":"event","level","code","data"}`）；`failure` / `manual` / `cancelled` 终结对象输出到 stderr；`use_json_output()` 切换运行时，`json_output_active()` 查询状态。供 `--json` 机器输出模式使用。 |
 
 ### human_entry.pyfrag
 
 | 块 | 依赖 | 内容 |
 | --- | --- | --- |
-| `ui.window` | `ui.catalog`、`ui.progress`、`ui.console` | `entrypoint(main)`：安装控制台运行时，把 `KitError` → 1、`ManualStep` → 0、`KeyboardInterrupt` → 130。 |
-| `ui.cli` | `core.errors`、`core.version` | `Cli`：`program_name`（含 `ltctm-install` 预留前缀）、`parser`、`add_common`（`--check` / `--dry-run` 互斥，`--own` / `--yes` / `--force`）、`add_form_argument`、`tool_versions`、`epilog`；标签可通过 `Cli.LABELS` 覆盖。 |
+| `ui.window` | `core.events`、`ui.catalog`、`ui.progress`、`ui.console` | `entrypoint(main)`：安装控制台运行时，把 `KitError` → 1、`ManualStep` → 0、`KeyboardInterrupt` → 130；当前 Reporter 提供同名方法时把 `failure` / `manual` / `cancelled` 终结状态委托给它（如 `JsonReporter` 输出 JSON 终结对象）。 |
+| `ui.cli` | `core.errors`、`core.version` | `Cli`：`program_name`（含 `ltctm-install` 预留前缀）、`parser`、`add_common`（`--json`，`--check` / `--dry-run` 互斥，`--own` / `--yes` / `--force`）、`add_form_argument`、`tool_versions`、`epilog`；标签可通过 `Cli.LABELS` 覆盖。 |
 
 ## 依赖与拼装顺序
 

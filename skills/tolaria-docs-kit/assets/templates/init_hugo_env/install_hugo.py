@@ -233,6 +233,10 @@ def set_runtime(reporter: Reporter | None = None, progress_factory: ProgressFact
     _ACTIVE_PROGRESS_FACTORY = progress_factory if progress_factory is not None else (lambda code, data: NullProgress())
 
 
+def get_reporter() -> Reporter:
+    return _ACTIVE_REPORTER
+
+
 def emit(level: str, event: str, /, **data: object) -> None:
     """Send one symbolic event to the active reporter.
 
@@ -399,21 +403,46 @@ def _wait_for_process(process, deadline: float | None, timeout: int | None, labe
 class Process:
     """Subprocess execution and executable lookup with symbolic events."""
 
+    OUTPUT_TAIL = 4000
+
     @staticmethod
-    def run(argv: list, *, check: bool = True, capture: bool = False, timeout: int | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    def run(argv: list, *, check: bool = True, capture: bool = False, timeout: int | None = None, env: dict | None = None, stdin_text: str | None = None) -> subprocess.CompletedProcess:
         text_argv = [str(arg) for arg in argv]
         emit("command", "process.run", argv=text_argv)
         try:
             if capture:
-                return Process._captured(text_argv, timeout=timeout, check=check, env=env)
-            return subprocess.run(text_argv, check=check, timeout=timeout, env=env)
+                return Process._captured(text_argv, timeout=timeout, check=check, env=env, stdin_text=stdin_text)
+            if Process._machine_stdout():
+                return Process._folded(text_argv, timeout=timeout, check=check, env=env, stdin_text=stdin_text)
+            return subprocess.run(text_argv, check=check, timeout=timeout, env=env, input=stdin_text, text=stdin_text is not None)
         except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or "").strip() if capture else ""
+            detail = ((exc.stderr or "") or (exc.output or "")).strip() if capture or Process._machine_stdout() else ""
             raise KitError("process.failed", argv=text_argv, returncode=exc.returncode, tail=detail or "-") from exc
         except subprocess.TimeoutExpired as exc:
             raise KitError("process.timeout", argv=text_argv, seconds=timeout) from exc
         except OSError as exc:
             raise KitError("process.spawn_failed", argv=text_argv, error=type(exc).__name__, detail=str(exc)) from exc
+
+    @staticmethod
+    def _machine_stdout() -> bool:
+        """True when the active reporter owns stdout for machine events, so child output must be folded."""
+        return bool(getattr(get_reporter(), "owns_stdout", False))
+
+    @staticmethod
+    def _folded(argv: list, *, timeout: int | None, check: bool, env: dict | None, stdin_text: str | None = None) -> subprocess.CompletedProcess:
+        result = subprocess.run([str(arg) for arg in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, input=stdin_text)
+        Process._emit_output(argv, result)
+        if check and result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, argv, output=result.stdout, stderr=result.stderr)
+        return result
+
+    @staticmethod
+    def _emit_output(argv: list, result: subprocess.CompletedProcess) -> None:
+        raw = "\n".join(part for part in ((result.stdout or "").strip(), (result.stderr or "").strip()) if part)
+        if not raw:
+            return
+        tail = raw[-Process.OUTPUT_TAIL :]
+        emit("info", "process.output", argv=list(argv), output=tail, truncated=len(raw) > len(tail))
 
     @staticmethod
     def version_text(exe: str | Path, *args: str) -> str:
@@ -442,8 +471,8 @@ class Process:
         return None
 
     @staticmethod
-    def _captured(argv: list, *, timeout: int | None = None, check: bool = True, env: dict | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([str(arg) for arg in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=check, env=env)
+    def _captured(argv: list, *, timeout: int | None = None, check: bool = True, env: dict | None = None, stdin_text: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([str(arg) for arg in argv], input=stdin_text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=check, env=env)
 
 
 # --- generic: net.http ---
@@ -2041,15 +2070,27 @@ def entrypoint(main) -> None:
     try:
         main()
     except ManualStep as step:
-        print(f"[*] {render_failure(step.code, step.details)}", flush=True)
+        if not _report_terminal("manual", step.code, step.details):
+            print(f"[*] {render_failure(step.code, step.details)}", flush=True)
         sys.exit(0)
     except KitError as exc:
-        print(f"[-] {render_failure(exc.code, exc.details)}", file=sys.stderr)
-        print(f"[-] {render_code('entry.retry_hint')}", file=sys.stderr)
+        if not _report_terminal("failure", exc.code, exc.details):
+            print(f"[-] {render_failure(exc.code, exc.details)}", file=sys.stderr)
+            print(f"[-] {render_code('entry.retry_hint')}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
-        print(f"\n[-] {render_code('entry.cancelled')}", file=sys.stderr)
+        if not _report_terminal("cancelled"):
+            print(f"\n[-] {render_code('entry.cancelled')}", file=sys.stderr)
         sys.exit(130)
+
+
+def _report_terminal(method: str, *args) -> bool:
+    """Delegate a terminal state to the active reporter; False means it only speaks human."""
+    handler = getattr(get_reporter(), method, None)
+    if handler is None:
+        return False
+    handler(*args)
+    return True
 
 
 # --- generic: ui.cli ---
@@ -2060,6 +2101,7 @@ class Cli:
         "version_help": "show installer version and exit",
         "check_help": "read-only check; no downloads or writes",
         "dry_run_help": "print the plan; no downloads or writes",
+        "json_help": "emit machine-readable NDJSON events on stdout; implies non-interactive",
         "own_help": "use the script-managed copy instead of another installation",
         "yes_help": "skip interactive confirmation when the default is safe",
         "force_help": "reinstall or upgrade the script-managed copy",
@@ -2102,6 +2144,7 @@ class Cli:
 
     @classmethod
     def add_common(cls, parser: argparse.ArgumentParser, *, force: bool = False, yes: bool = False, own: bool = False) -> None:
+        parser.add_argument("--json", action="store_true", help=cls.LABELS["json_help"])
         group = parser.add_mutually_exclusive_group()
         group.add_argument("--check", action="store_true", help=cls.LABELS["check_help"])
         group.add_argument("--dry-run", action="store_true", help=cls.LABELS["dry_run_help"])
@@ -2143,6 +2186,40 @@ class Cli:
         return "\n".join(parts)
 
 
+# --- generic: ui.json ---
+class JsonReporter:
+    """Machine reporter: NDJSON event lines on stdout, terminal objects on stderr."""
+
+    owns_stdout = True
+
+    def emit(self, event) -> None:
+        record = {"type": "event", "level": event.level, "code": event.code, "data": dict(event.data)}
+        print(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str), flush=True)
+
+    def progress(self, code: str, data: dict):
+        return NullProgress()
+
+    def failure(self, code: str, details: dict) -> None:
+        _terminal_record("error", code, details)
+
+    def manual(self, code: str, details: dict) -> None:
+        _terminal_record("manual", code, details)
+
+    def cancelled(self) -> None:
+        print(json.dumps({"type": "cancelled"}, ensure_ascii=False, sort_keys=True), file=sys.stderr, flush=True)
+
+
+def _terminal_record(kind: str, code: str, details: dict) -> None:
+    record = {"type": kind, "code": code, "details": dict(details)}
+    print(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str), file=sys.stderr, flush=True)
+
+
+def use_json_output() -> None:
+    """Switch the active runtime to machine-readable NDJSON output."""
+    reporter = JsonReporter()
+    set_runtime(reporter, reporter.progress)
+
+
 # --- script: business.install_hugo.catalog ---
 _TOOL_DATA = load_data("install_hugo.json")
 configure_catalog(_TOOL_DATA.get("catalog", {}), _TOOL_DATA.get("errors", {}), _TOOL_DATA.get("levels", {}))
@@ -2153,6 +2230,7 @@ Cli.LABELS.update(
         "version_help": "显示安装器自身版本，不安装任何东西",
         "check_help": "只读检查当前状态，不下载、不写入；已满足退出 0，否则 1",
         "dry_run_help": "只打印本次计划，不下载、不写入",
+        "json_help": "以机器可读 JSON 事件流（NDJSON）输出到 stdout，并禁用交互",
         "own_help": "不用系统 Hugo，强制用 <站点目录>/bin 里的副本",
         "yes_help": "跳过交互确认（别处已装、清理 ~/.bashrc 等）；危险卸载仍需对应开关",
         "force_help": "已装同版本也强制重装或升级",
@@ -2200,6 +2278,8 @@ def requested_versions(args: argparse.Namespace) -> tuple[str | None, str | None
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if args.json:
+        use_json_output()
     site = args.site.expanduser().resolve()
     if not site.is_dir():
         raise KitError("site.missing", site=str(site))

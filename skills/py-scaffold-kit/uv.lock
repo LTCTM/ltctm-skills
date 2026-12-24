@@ -40,7 +40,7 @@ wheels = [
 
 [[package]]
 name = "py-scaffold-kit"
-version = "2026.12.20.2"
+version = "2026.12.24.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]

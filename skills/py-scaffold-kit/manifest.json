@@ -60,7 +60,7 @@
         "core.events",
         "core.paths"
       ],
-      "summary": "Subprocess execution, long commands, and executable lookup."
+      "summary": "Subprocess execution, long commands, folded child output under machine stdout, and executable lookup."
     },
     "core.retry": {
       "file": "kit/machine_core.pyfrag",
@@ -264,6 +264,14 @@
       ],
       "summary": "Console reporter printing rendered events."
     },
+    "ui.json": {
+      "file": "kit/human_console.pyfrag",
+      "branch": "human",
+      "requires": [
+        "core.events"
+      ],
+      "summary": "JsonReporter (owns_stdout) streaming NDJSON events on stdout with terminal objects on stderr, plus use_json_output / json_output_active switches."
+    },
     "ui.interaction": {
       "file": "kit/human_messages.pyfrag",
       "branch": "human",
@@ -274,11 +282,12 @@
       "file": "kit/human_entry.pyfrag",
       "branch": "human",
       "requires": [
+        "core.events",
         "ui.catalog",
         "ui.progress",
         "ui.console"
       ],
-      "summary": "Human entrypoint that installs the console runtime and maps exit codes."
+      "summary": "Human entrypoint that installs the console runtime, delegates terminal states to the active reporter, and maps exit codes."
     },
     "ui.cli": {
       "file": "kit/human_entry.pyfrag",

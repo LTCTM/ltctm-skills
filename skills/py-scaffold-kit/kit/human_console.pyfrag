@@ -109,3 +109,48 @@ class ConsoleReporter:
 
 
 # <<< SCAFFOLD ui.console <<<
+
+# >>> SCAFFOLD ui.json >>>
+import json
+import sys
+
+
+class JsonReporter:
+    """Machine reporter: NDJSON event lines on stdout, terminal objects on stderr."""
+
+    owns_stdout = True
+
+    def emit(self, event) -> None:
+        record = {"type": "event", "level": event.level, "code": event.code, "data": dict(event.data)}
+        print(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str), flush=True)
+
+    def progress(self, code: str, data: dict):
+        return NullProgress()
+
+    def failure(self, code: str, details: dict) -> None:
+        _terminal_record("error", code, details)
+
+    def manual(self, code: str, details: dict) -> None:
+        _terminal_record("manual", code, details)
+
+    def cancelled(self) -> None:
+        print(json.dumps({"type": "cancelled"}, ensure_ascii=False, sort_keys=True), file=sys.stderr, flush=True)
+
+
+def _terminal_record(kind: str, code: str, details: dict) -> None:
+    record = {"type": kind, "code": code, "details": dict(details)}
+    print(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str), file=sys.stderr, flush=True)
+
+
+def use_json_output() -> None:
+    """Switch the active runtime to machine-readable NDJSON output."""
+    reporter = JsonReporter()
+    set_runtime(reporter, reporter.progress)
+
+
+def json_output_active() -> bool:
+    """Whether the active reporter streams machine-readable JSON."""
+    return isinstance(get_reporter(), JsonReporter)
+
+
+# <<< SCAFFOLD ui.json <<<
